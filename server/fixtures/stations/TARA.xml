@@ -1,0 +1,72 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ArrayOfObjStationData xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://api.irishrail.ie/realtime/">
+  <objStationData>
+    <Servertime>2026-10-03T13:06:16.637</Servertime>
+    <Traincode>E962 </Traincode>
+    <Stationfullname>Tara Street</Stationfullname>
+    <Stationcode>TARA</Stationcode>
+    <Querytime>13:06:16</Querytime>
+    <Traindate>03 Oct 2026</Traindate>
+    <Origin>Dun Laoghaire</Origin>
+    <Destination>Howth</Destination>
+    <Origintime>12:48</Origintime>
+    <Destinationtime>13:40</Destinationtime>
+    <Status>En Route</Status>
+    <Lastlocation>Departed Lansdowne Road</Lastlocation>
+    <Duein>7</Duein>
+    <Late>1</Late>
+    <Exparrival>13:12</Exparrival>
+    <Expdepart>13:13</Expdepart>
+    <Scharrival>13:11</Scharrival>
+    <Schdepart>13:12</Schdepart>
+    <Direction>Northbound</Direction>
+    <Traintype>DART</Traintype>
+    <Locationtype>S</Locationtype>
+  </objStationData>
+  <objStationData>
+    <Servertime>2026-10-03T13:06:16.637</Servertime>
+    <Traincode>E425 </Traincode>
+    <Stationfullname>Tara Street</Stationfullname>
+    <Stationcode>TARA</Stationcode>
+    <Querytime>13:06:16</Querytime>
+    <Traindate>03 Oct 2026</Traindate>
+    <Origin>Howth</Origin>
+    <Destination>Dun Laoghaire</Destination>
+    <Origintime>12:46</Origintime>
+    <Destinationtime>13:39</Destinationtime>
+    <Status>En Route</Status>
+    <Lastlocation>Departed Kilbarrack</Lastlocation>
+    <Duein>18</Duein>
+    <Late>8</Late>
+    <Exparrival>13:23</Exparrival>
+    <Expdepart>13:24</Expdepart>
+    <Scharrival>13:15</Scharrival>
+    <Schdepart>13:16</Schdepart>
+    <Direction>Southbound</Direction>
+    <Traintype>DART</Traintype>
+    <Locationtype>S</Locationtype>
+  </objStationData>
+  <objStationData>
+    <Servertime>2026-10-03T13:06:16.637</Servertime>
+    <Traincode>A904 </Traincode>
+    <Stationfullname>Tara Street</Stationfullname>
+    <Stationcode>TARA</Stationcode>
+    <Querytime>13:06:16</Querytime>
+    <Traindate>03 Oct 2026</Traindate>
+    <Origin>Dublin Pearse</Origin>
+    <Destination>Sligo</Destination>
+    <Origintime>13:40</Origintime>
+    <Destinationtime>16:50</Destinationtime>
+    <Status>No Information</Status>
+    <Lastlocation></Lastlocation>
+    <Duein>-20</Duein>
+    <Late>-50</Late>
+    <Exparrival>12:52</Exparrival>
+    <Expdepart>12:53</Expdepart>
+    <Scharrival>13:42</Scharrival>
+    <Schdepart>13:43</Schdepart>
+    <Direction>Northbound</Direction>
+    <Traintype>Train</Traintype>
+    <Locationtype>S</Locationtype>
+  </objStationData>
+</ArrayOfObjStationData>

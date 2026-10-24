@@ -1,0 +1,844 @@
+:root {
+  --bg: #f7f6f1;
+  --ink: #16181d;
+  --muted: #6b6f78;
+  --panel: #ffffff;
+  --rule: #e3e1d9;
+  --accent: #0b6e4f;
+  --outside: #e7e5dd;
+  --land: #f7f6f1;
+  --water: #e3eef6;
+  --wave: #cddfec;
+  --wave-ink: #8db3cf;
+  --park: #e4ecd8;
+  --park-ink: #8aa477;
+  --hill-lit: #e7e8dc;
+  --hill-shade: #dadccb;
+  --scenery-ink: #9da291;
+  --t-train: #16181d;
+  --train-edge: #ffffff;
+  --station: #ffffff;
+  --lamp: #ffd43b; /* a train is in this station */
+  /* Signage: the dark band at the top of the train and station panels, and the
+     firmer edge every panel has (flat, like a printed sign, no soft shadows). */
+  --sign-bg: #16181d; --sign-ink: #ffffff; --sign-muted: #b4b9c1; --sign-late: #ff922b;
+  --edge: color-mix(in srgb, var(--ink) 28%, transparent);
+  --station-sel: #a87600; /* selected station's name: a deep amber that reads on the light map */
+  --hover: #f1f0ea;
+  --bell: #a87600; /* the stop with an alarm */
+  --bell-ink: #ffffff;
+  --rule-soft: #f0efe9;
+  --land-edge: #dcd9cf;
+  --road: #f9f8f4;
+  --road-casing: #e3e1d8;
+  --shield-bg: #e9ebee;
+  --shield-edge: #cfd3d9;
+  --shield-ink: #7d8590;
+  --district: #aeb2a2;
+  --onward: #5a5f69;
+  --behind-edge: #a3a7ae;
+  --behind-fill: #f1f1ee;
+  --behind-ink: #9a9ea6;
+  --tag-bg: #fff3bf;
+  --tag-ink: #7a5b00;
+  --sand: #ece3c6;
+  --sand-ink: #a39068;
+  --chimney: #c8553d;
+  --ok: #2b8a3e;
+  --live: #2f9e44;
+  --side-w: clamp(400px, 34vw, 520px); /* panel sidebar width on desktop */
+  /* One typeface for the map and the interface: Hanken Grotesk. (Bungee is only
+     for the jake.ie header.) */
+  --font: 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-map: 'Hanken Grotesk', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: var(--outside);
+  color: var(--ink);
+  font-family: var(--font);
+  overflow: hidden;
+}
+
+/* index.html hides these until this stylesheet has loaded (no unstyled flash). */
+.bar > *, #map, .zoom { visibility: visible; }
+.panel { visibility: visible; }
+/* Header: floating, like jake.ie's. No bar: "Jake McDermott / Trains" small
+   in Bungee top-left and the theme switch top-right, sitting on the map over a
+   soft fade of the map's surround colour, so it reads as part of the page.
+   --bar-h is the space it takes at the top, which panels and notices keep clear of. */
+:root {
+  --bar-h: 52px;
+  --crumb-home: #2d1a1a;
+  --crumb-home-hover: #9a7878;
+  --crumb-slash: #c8a0a8;
+  --crumb-here: #d4627a;
+}
+@media (min-width: 640px) { :root { --bar-h: 60px; } }
+.bar {
+  position: fixed; top: 0; left: 0; right: 0; z-index: 2;
+  height: calc(var(--bar-h) + 12px);
+  background: linear-gradient(var(--outside) 0%, color-mix(in srgb, var(--outside) 75%, transparent) 50%, transparent 100%);
+  pointer-events: none; /* the map stays draggable through the fade */
+}
+.bar a, .bar button { pointer-events: auto; }
+.bar-inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  height: var(--bar-h);
+  padding: 0 18px;
+}
+@media (min-width: 640px) { .bar-inner { padding: 0 24px; } }
+.crumb {
+  display: flex; align-items: center; gap: 7px; min-width: 0; white-space: nowrap;
+  font-family: 'Bungee', system-ui, sans-serif; font-weight: 400; letter-spacing: -0.01em;
+  font-size: 16px; line-height: 1;
+}
+@media (min-width: 640px) { .crumb { font-size: 18px; } }
+.crumb a { color: var(--crumb-home); text-decoration: none; transition: color 0.2s; border-radius: 4px; }
+.crumb a:hover { color: var(--crumb-home-hover); }
+.crumb a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
+.crumb .sep { color: var(--crumb-slash); opacity: 0.7; user-select: none; }
+.crumb .here { color: var(--crumb-here); font: inherit; letter-spacing: inherit; margin: 0; }
+.crumb .short { display: none; }
+@media (max-width: 639px) { .crumb .full { display: none; } .crumb .short { display: inline; } }
+.bar-right { display: flex; align-items: center; gap: 14px; min-width: 0; }
+/* Connection notice: one plain line of text under the header while Irish Rail
+   can't be reached (with a halo in the page colour so it reads over the map). */
+.status {
+  position: fixed; z-index: 3; top: calc(var(--bar-h) + 10px); left: 50%; transform: translateX(-50%);
+  display: none; align-items: center; font-size: 13.5px; font-weight: 600; color: var(--muted); white-space: nowrap;
+  text-shadow: 0 0 4px var(--bg), 0 0 8px var(--bg);
+}
+.status .pulse { display: none; }
+/* You've an alarm on a train: a small pill under the header. Tap to open the train. */
+.follow-banner {
+  position: fixed; z-index: 3; top: calc(var(--bar-h) + 10px); left: 50%; transform: translateX(-50%);
+  display: flex; align-items: center; gap: 7px; max-width: calc(100vw - 32px);
+  padding: 6px 12px 6px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--bell) 45%, transparent);
+  background: color-mix(in srgb, var(--bell) 14%, var(--bg)); color: var(--ink);
+  font: inherit; font-size: 13.5px; white-space: nowrap; cursor: pointer;
+  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+}
+.follow-banner[hidden] { display: none; }
+.follow-banner svg { flex: none; width: 16px; height: 16px; color: var(--bell); fill: currentColor; }
+.follow-banner > span { overflow: hidden; text-overflow: ellipsis; }
+.follow-banner b { font-weight: 700; }
+.follow-banner .fb-more { flex: none; font-size: 12px; font-weight: 700; color: var(--muted); }
+.follow-banner:hover { background: color-mix(in srgb, var(--bell) 22%, var(--bg)); }
+.follow-banner:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.status.error ~ .follow-banner { top: calc(var(--bar-h) + 40px); }
+.status.error { display: flex; }
+.status b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.status.error { color: #e03131; }
+/* Live dot: blinks once each time fresh positions arrive. */
+.pulse { position: relative; width: 8px; height: 8px; border-radius: 50%; background: var(--live); flex: none; }
+.status.error .pulse { background: #e03131; }
+.pulse.ping::after {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; background: var(--live);
+  animation: ping 1.1s ease-out;
+}
+@keyframes ping { from { transform: scale(1); opacity: 0.6; } to { transform: scale(3); opacity: 0; } }
+/* While an update is being fetched, the live dot becomes a small spinner. */
+.status.fetching .pulse { background: none; border: 2px solid var(--live); border-right-color: transparent; width: 10px; height: 10px; animation: spin 0.7s linear infinite; }
+.status.fetching .pulse::after { display: none; }
+.status.error.fetching .pulse { border-color: #e03131; border-right-color: transparent; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* First load: a spinner of the five line colours on the page's own background. */
+.loader {
+  position: fixed; inset: 0; z-index: 4; display: grid; place-content: center; justify-items: center; gap: 16px;
+  background: var(--outside); transition: opacity 0.45s ease;
+}
+.loader.done { opacity: 0; pointer-events: none; }
+.loader[hidden] { display: none; }
+.loader-ring { animation: spin 1.1s cubic-bezier(0.5, 0.15, 0.5, 0.85) infinite; transform-origin: 0 0; }
+.loader-ring circle { fill: none; stroke-width: 4.5; stroke-linecap: round; }
+.loader-title { margin: 0 0 6px; font-size: 34px; font-weight: 700; letter-spacing: -0.025em; color: var(--ink); }
+.loader-text { margin: 0; font-size: 14px; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) {
+  .loader-ring { animation-duration: 3s; }
+  .status.fetching .pulse { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) { .pulse.ping::after { animation: none; } }
+/* Theme switch: jake.ie's pill. Dark: slate track, moon on the left. Light: pink
+   track, sun on the right (jake.ie calls its light theme "sakura"). */
+.theme-toggle {
+  position: relative; flex: none; width: 36px; height: 20px; padding: 0;
+  border: 0; border-radius: 999px; background: #e8a0b0; cursor: pointer;
+}
+.theme-toggle:focus-visible { outline: 2px solid var(--crumb-here); outline-offset: 2px; }
+.theme-toggle .knob {
+  position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
+  display: grid; place-items: center; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+  transform: translateX(16px); transition: transform 150ms ease;
+}
+.theme-toggle svg { width: 9px; height: 9px; }
+.theme-toggle .moon { display: none; }
+:root[data-theme="dark"] .theme-toggle { background: #1e5631; }
+:root[data-theme="dark"] .theme-toggle .knob { transform: none; }
+:root[data-theme="dark"] .theme-toggle .sun { display: none; }
+:root[data-theme="dark"] .theme-toggle .moon { display: block; }
+@media (max-width: 560px) {
+  .bar-right { gap: 10px; }
+  .status { gap: 8px; }
+  .status .tag { font-size: 11px; }
+}
+.tag { background: var(--tag-bg); color: var(--tag-ink); padding: 1px 6px; border-radius: 4px; font-size: 12px; }
+
+/* The map fills the whole screen; the header floats over its top edge. */
+#map { position: fixed; inset: 0; }
+svg.map { width: 100%; height: 100%; display: block; cursor: grab; touch-action: none; user-select: none; background: var(--outside); }
+/* No grey/blue box flashing over a train or station when it's tapped on a phone,
+   and no focus box after a tap (keyboard focus still shows: see :focus-visible rules). */
+svg.map, svg.map * { -webkit-tap-highlight-color: transparent; }
+svg.map :focus:not(:focus-visible) { outline: none; }
+
+/* ── Land & scenery ──────────────────────────────────────── */
+.scenery .land { fill: var(--land); stroke: var(--land-edge); stroke-width: 1.5; }
+.scenery .park { fill: var(--park); }
+.scenery .lake { fill: var(--water); }
+.scenery .lake-label { fill: var(--wave-ink); font-style: italic; font-weight: 500; letter-spacing: 0.06em; }
+.scenery .lake-sub { opacity: 0.8; }
+.scenery .park-label { fill: var(--park-ink); font-style: italic; font-weight: 500; letter-spacing: 0.06em; }
+.scenery .mountains .lit { fill: var(--hill-lit); }
+.scenery .mountains .shade { fill: var(--hill-shade); }
+.scenery .scenery-label { fill: var(--scenery-ink); font-style: italic; font-weight: 500; letter-spacing: 0.08em; }
+.scenery .airport rect { fill: var(--station); stroke: var(--land-edge); stroke-width: 1.5; }
+.scenery .airport path { fill: var(--scenery-ink); }
+.map.focus .scenery .mountains, .map.focus .scenery .airport, .map.focus .scenery .m50, .map.focus .scenery .stadium, .map.focus .scenery .district { opacity: 0.5; }
+.scenery .m50 .road-casing { fill: none; stroke: var(--road-casing); stroke-width: 7; stroke-linejoin: round; stroke-linecap: round; }
+.scenery .m50 .road { fill: none; stroke: var(--road); stroke-width: 3.5; stroke-linejoin: round; stroke-linecap: round; }
+.scenery .m50 .shield rect { fill: var(--shield-bg); stroke: var(--shield-edge); stroke-width: 1; }
+.scenery .m50 .shield text { fill: var(--shield-ink); font-size: 8px; font-weight: 700; letter-spacing: 0.04em; }
+.scenery .landmark .lm-body { fill: var(--hill-shade); }
+.scenery .lm-hill .lm-body { fill: var(--hill-lit); }
+.scenery .landmark .lm-ink { fill: var(--scenery-ink); }
+.scenery .landmark .lm-door { fill: var(--land); }
+.scenery .landmark .lm-quartz { stroke: var(--station); }
+:root[data-theme="dark"] .scenery .landmark .lm-quartz { stroke: #8f979f; }
+.map.focus .scenery .landmark, .map.focus .scenery .lake, .map.focus .scenery .lake-label { opacity: 0.5; }
+.scenery .district { fill: var(--district); font-weight: 600; letter-spacing: 0.22em; }
+
+/* Lines continuing off the map */
+.onward-label { font-family: var(--font-map); font-size: 12px; font-weight: 600; fill: var(--onward); paint-order: stroke; stroke: var(--bg); stroke-width: 4px; stroke-linejoin: round; }
+.map.focus .onward-label { opacity: 0.3; }
+svg.map.dragging { cursor: grabbing; }
+/* Mid-glide or mid-gesture: the map moves as one picture (see panzoom.ts), drawn past its edges so none of it is cut off. */
+svg.map.flying, svg.map.gesturing { transform-origin: 0 0; will-change: transform; overflow: visible; }
+
+.station rect, .station circle { fill: var(--station); stroke: var(--ink); stroke-width: 2.5; transition: fill 0.3s, r 0.3s, opacity 0.3s; }
+/* A train is in this station: tint it, and grow single-line stations so the train fits inside. */
+.station.occupied rect, .station.occupied circle { fill: var(--lamp); }
+.station:not(.interchange) circle { stroke-width: 2.5; }
+.label {
+  font-family: var(--font-map);
+  font-size: 13px;
+  font-weight: 500;
+  fill: var(--ink);
+  paint-order: stroke;
+  stroke: var(--bg);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+  cursor: pointer;
+}
+
+/* ── Water ─────────────────────────────────────────────── */
+.water .sea { fill: var(--water); }
+.water-label { fill: var(--wave-ink); font-style: italic; font-weight: 500; letter-spacing: 0.12em; pointer-events: none; }
+
+/* ── Focus mode (a train is selected: its route only) ──── */
+.lines, .station, .label { transition: opacity 0.25s; }
+.map.focus .lines { opacity: 0.12; }
+/* The selected train's route: shown at once; on clearing it waits for the lines to fade back in, then fades out. */
+.route { transition: opacity 0.2s ease 0.3s; }
+.map:not(.focus) .route { opacity: 0; pointer-events: none; }
+.map.focus .route { opacity: 1; transition: none; }
+.tunnel .tunnel-dash { fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: butt; stroke-linejoin: round; }
+.tunnel-label { font-size: 7.5px; font-style: italic; font-weight: 500; fill: var(--park-ink); letter-spacing: 0.04em; pointer-events: none; }
+.route-arrows path { fill: none; stroke: #fff; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
+.map.focus .station:not(.on-route) { opacity: 0.2; }
+.map.focus .label:not(.on-route) { opacity: 0.25; }
+.map.focus .station.passed-through, .map.focus .label.passed-through { opacity: 0.55; }
+/* Stations the selected train has already been through: greyed. */
+.map.focus .station.behind rect, .map.focus .station.behind circle { stroke: var(--behind-edge); fill: var(--behind-fill); }
+.map.focus .label.behind { fill: var(--behind-ink); }
+
+/* ── Trains: a dark pointed capsule facing the way it's going ── */
+.train { cursor: pointer; transition: transform 0.5s linear, opacity 0.25s; }
+.train.dim { opacity: 0; pointer-events: none; } /* focus mode: only the selected train is shown */
+.train .body { fill: var(--t-train); stroke: var(--train-edge); stroke-width: 1.8; stroke-linejoin: round; transition: transform 0.3s; }
+/* In a station: the arrow hides and the station itself fills yellow (no marker of its own;
+   the train's invisible hit circle still makes it tappable). */
+.train .dot { display: none; }
+.train.waiting .arrow { display: none; }
+.train .hit { fill: transparent; stroke: none; }
+
+/* TRAINS_ON_STATIONS (glyphs.ts): a station with a train in it turns into the
+   train (facing its way), or at an interchange the train sits on its marker;
+   with several, one train and a count badge. Trains are
+   a little bigger. */
+.map.trains-on-stations:not(.station-indicators) .train.waiting .arrow { display: inline; }
+/* Small stations hide under the train; the long markers at interchanges stay (the
+   train sits on top), as they also cover where lines join and end. */
+.map.trains-on-stations:not(.station-indicators) .station.occupied circle { opacity: 0; }
+.map.trains-on-stations:not(.station-indicators) .station.occupied rect { fill: var(--station); }
+
+/* Platform indicators (STATION_TRAINS = 'indicator'): a station with trains in
+   it shows a mini train for each, inside its marker, facing the way it will go.
+   The marker keeps its shape (a small one grows a little), so nothing sits on top of it. */
+.station .ind { pointer-events: none; }
+.station .ind[hidden] { display: none; }
+.station-indicators .station.occupied rect, .station-indicators .station.occupied circle { fill: var(--station); }
+.station-indicators .station.occupied circle { r: 8.5; }
+.ind-arrow { fill: var(--ink); stroke: none; }
+/* Two or more trains: the count at the marker's top right. */
+.ind-badge[hidden] { display: none; }
+.station-indicators .station.occupied .ind-badge circle, .legend-marker .station .ind-badge circle {
+  r: 5; fill: var(--ink); stroke: var(--station); stroke-width: 1.5;
+}
+.ind-badge text { fill: var(--station); stroke: none; font-size: 7.5px; font-weight: 700; font-family: var(--font-map); }
+.legend-marker .station .ind-badge circle { r: 4.2; }
+.legend-marker .ind-badge text { font-size: 6.5px; }
+.map.trains-on-stations .trains .train .body { transform: scale(1.2); }
+.map.trains-on-stations .trains .train .hit { r: 14; }
+.map.trains-on-stations .train .body { stroke-width: 2; }
+
+/* Count badge: several trains on one platform. */
+.badge { cursor: pointer; outline: none; }
+.badge:focus-visible circle { stroke: #ffd43b; stroke-width: 2.5; }
+.badge circle { fill: var(--ink); stroke: var(--station); stroke-width: 1.5; }
+.badge text { fill: var(--station); font-size: 8.5px; font-weight: 700; pointer-events: none; }
+.map.focus .badge { opacity: 0; pointer-events: none; }
+
+/* Several trains in one station: a small card in the panels' language. */
+.chooser {
+  position: fixed; z-index: 5; width: min(340px, calc(100vw - 16px));
+  background: var(--land); border: 1.5px solid var(--edge); border-radius: 6px;
+  padding: 0 0 6px; font-size: 14px; overflow: hidden;
+}
+.chooser[hidden] { display: none; }
+.chooser .c-head { display: flex; align-items: center; gap: 12px; padding: 12px 14px; margin-bottom: 6px; background: var(--sign-bg); color: var(--sign-ink); }
+.chooser .c-head > span > span { color: var(--sign-muted) !important; }
+.chooser .c-head .glyph-station circle:first-child, .chooser .c-head .glyph-station rect { stroke: var(--sign-ink); }
+.chooser .c-head .glyph-station { flex: none; width: 30px; height: 20px; }
+.chooser .c-head > span { display: grid; line-height: 1.25; }
+.chooser .c-head b { font-family: var(--font-map); font-size: 18px; font-weight: 700; letter-spacing: -0.01em; }
+.chooser .c-head > span > span { color: var(--muted); font-size: 12.5px; }
+.chooser .c-rows { display: grid; gap: 2px; }
+.chooser button {
+  display: grid; grid-template-columns: 44px 6px 1fr auto; column-gap: 12px; align-items: center; width: 100%;
+  min-height: 48px; padding: 6px 14px; border: 0; background: none; border-radius: 0; cursor: pointer;
+  font: inherit; color: var(--ink); text-align: left; font-variant-numeric: tabular-nums;
+}
+.chooser button:hover { background: var(--hover); }
+.chooser button:focus-visible { background: var(--hover); outline: 2px solid var(--ink); outline-offset: -2px; }
+.chooser .c-time { font-weight: 700; }
+.chooser .c-bar { align-self: stretch; margin: 4px 0; border-radius: 0; background: var(--c); }
+.chooser .c-text { display: grid; line-height: 1.25; min-width: 0; }
+.chooser .c-text b { font-family: var(--font-map); font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chooser .c-text span { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.chooser .c-due { color: var(--muted); font-size: 13.5px; white-space: nowrap; }
+.train.suspect .body { stroke: #f08c00; stroke-width: 2.2; }
+.train.stale { opacity: 0.45; }
+.train.stale .body { stroke-dasharray: 3 2; }
+.train.selected .body { stroke: #ffd43b; stroke-width: 3; }
+.train:focus { outline: none; }
+.train:focus-visible .body { stroke: #ffd43b; }
+
+
+
+/* Key + note, drawn inside the map (map units, so sizes are large: it is seen zoomed out). */
+.map-key-wrap { overflow: visible; }
+.map-key {
+  font-family: var(--font); color: var(--ink); font-size: 21px; line-height: 1.4;
+  padding: 22px 26px 20px; border: 1.5px solid var(--edge); border-radius: 6px; background: var(--land);
+}
+.map-key .key-title { margin: 0 0 10px; font-size: 29px; font-weight: 700; letter-spacing: -0.02em; }
+.map-key .key-blurb { margin: 0 0 10px; color: var(--muted); }
+.map-key h3 { margin: 16px 0 8px; padding-top: 14px; border-top: 1.5px solid var(--rule); font-size: 21px; font-weight: 600; }
+.map-key ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+.map-key li { display: flex; align-items: center; }
+.map-key .swatch { width: 44px; height: 11px; border-radius: 6px; margin-right: 16px; }
+.map-key .legend-marker { margin-right: 12px; }
+.map-key .key-by { margin: 16px 0 0; padding-top: 14px; border-top: 1.5px solid var(--rule); color: var(--muted); font-size: 19px; }
+.map-key .key-by a, .map-key .key-blurb a { color: var(--ink); text-decoration-color: var(--rule); text-underline-offset: 4px; }
+.map-key .key-by a:hover, .map-key .key-blurb a:hover { text-decoration-color: currentColor; }
+.map.focus .map-key-wrap { opacity: 0.5; }
+.swatch { display: inline-block; width: 22px; height: 6px; border-radius: 3px; margin-right: 8px; }
+.legend-marker { margin-right: 6px; overflow: visible; }
+.legend-marker .train { cursor: default; transition: none; }
+
+/* ── Panels: a sidebar on desktop, a bottom sheet on phones (see sheet.ts) ──
+   A panel is a piece of the map: the same land-coloured card with a soft edge,
+   floating beside it, and inside, the map's own line, markers and type. */
+.panel {
+  --pad: 22px;
+  position: fixed; z-index: 3; top: calc(var(--bar-h) + 12px); right: 12px; bottom: 12px;
+  width: var(--side-w); max-width: calc(100vw - 24px);
+  display: flex; flex-direction: column;
+  background: var(--land); border: 1.5px solid var(--edge); border-radius: 6px;
+  font-size: 14px; overflow: hidden;
+  transform: translateX(calc(100% + 24px));
+  transition: transform 0.32s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.panel.open { transform: none; }
+.panel[hidden] { display: none; }
+.sheet-grab { display: none; }
+.t-stops, .b-list { flex: 1; min-height: 0; }
+.zoom { transition: right 0.32s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.2s; }
+body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
+
+/* Close and share: in the top corner, always over the dark sign band or the photo. */
+.panel .close, .panel .share, .panel .star, .panel .alarm {
+  position: absolute; top: 14px; z-index: 1; display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: 4px; background: none; color: var(--sign-muted); cursor: pointer; font: inherit;
+  transition: background 0.15s, color 0.15s;
+}
+.panel .close { right: 14px; }
+.panel .share { right: 50px; }
+/* Station panel: star your station (the map opens on it). Filled in yellow when it's yours. */
+.panel .star, .panel .alarm { right: 86px; }
+.panel .alarm svg { fill: none; transition: fill 0.15s, color 0.15s; }
+.panel .alarm[aria-pressed="true"] { color: var(--lamp); }
+.panel .alarm[aria-pressed="true"] svg { fill: currentColor; }
+.panel .star svg { fill: none; transition: fill 0.15s, color 0.15s; }
+.panel .star[aria-pressed="true"] { color: var(--lamp); }
+.panel .star[aria-pressed="true"] svg { fill: currentColor; }
+.panel .close svg { width: 14px; height: 14px; }
+.panel .close:hover, .panel .share:hover, .panel .star:hover, .panel .alarm:hover { color: var(--sign-ink); background: rgb(255 255 255 / 0.12); }
+.panel .star[aria-pressed="true"]:hover { color: var(--lamp); }
+.panel .close:focus-visible, .panel .share:focus-visible, .panel .star:focus-visible, .panel .alarm:focus-visible { outline: 2px solid var(--sign-ink); outline-offset: 1px; }
+/* Over the photo: white glyphs on a dark disc so they read on any picture. */
+.panel:has(.t-photo:not([hidden])) > :is(.close, .share, .alarm) { color: #fff; background: rgb(0 0 0 / 0.45); }
+.panel:has(.t-photo:not([hidden])) > :is(.close, .share, .alarm):hover { background: rgb(0 0 0 / 0.55); }
+.panel:has(.t-photo:not([hidden])) > .alarm[aria-pressed="true"] { color: var(--lamp); }
+
+/* Small message at the bottom of the screen ("Link copied"). */
+.toast {
+  position: fixed; left: 50%; bottom: 24px; z-index: 6; transform: translate(-50%, 12px); opacity: 0; pointer-events: none;
+  padding: 9px 14px; border-radius: 4px; background: var(--ink); color: var(--panel); font-size: 13.5px; font-weight: 500;
+  transition: opacity 0.2s, transform 0.2s; max-width: calc(100vw - 32px);
+  overflow-wrap: anywhere;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+/* ── Train panel ─────────────────────────────────────────── */
+.t-photo { margin: 0; position: relative; aspect-ratio: 16 / 7; overflow: hidden; background: var(--land-edge); flex: none; }
+.t-photo[hidden] { display: none; }
+.t-photo img { width: 100%; height: 100%; object-fit: cover; display: block; transition: opacity 0.3s ease; }
+/* Until the picture arrives: its space, in the card's edge colour, then a fade. */
+.t-photo.loading img { opacity: 0; transition: none; }
+@media (prefers-reduced-motion: reduce) { .t-photo img { transition: none; } }
+
+/* Destination, like the blind on the front of the train: white on a dark band,
+   with the line's colour as a stripe underneath. */
+.t-head { padding: 18px var(--pad) 16px; flex: none; background: var(--sign-bg); color: var(--sign-ink); border-bottom: 6px solid var(--c); }
+.panel:not(:has(.t-photo:not([hidden]))) .t-dest { padding-right: 84px; }
+.t-dest { margin: 0; font-family: var(--font-map); font-size: 30px; font-weight: 700; line-height: 1.05; letter-spacing: -0.02em; }
+.t-to { font-weight: 500; color: var(--sign-muted); }
+.t-meta { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 8px; }
+.t-sub { margin: 0; display: flex; align-items: center; color: var(--sign-muted); font-size: 14px; min-width: 0; line-height: 1.3; }
+.t-sub .swatch { display: none; } /* the stripe under the band already shows the line */
+/* Lateness, said once. */
+/* Lateness: plain text, like a departure board. Grey when on time or early; one orange for any delay. */
+.t-late { flex: none; font-size: 13.5px; font-weight: 600; color: var(--sign-muted); }
+.t-late.warn, .t-late.bad { color: var(--sign-late); }
+.t-issue { margin: 12px 0 0; padding: 8px 12px; border-radius: 3px; font-size: 12.5px; color: var(--tag-ink); background: var(--tag-bg); cursor: help; }
+
+/* What happens next: one row, like the top line of a departure board. */
+.t-now { flex: none; padding: 14px var(--pad); border-bottom: 1.5px solid var(--land-edge); }
+.t-now:empty { display: none; }
+.t-now-label { margin: 0 0 2px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.t-now-row { margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.t-now-place { font-family: var(--font-map); font-size: 21px; font-weight: 700; letter-spacing: -0.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t-when { flex: none; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.t-when.late { color: #c4470a; }
+:root[data-theme="dark"] .t-when.late { color: #ff922b; }
+
+/* The line ahead, drawn as on the map: 6px line in the line's colour, the map's
+   station markers (white with a dark outline; pills for interchanges and ends),
+   and the train's arrow on the line. */
+.t-stops { overflow: auto; padding: 10px var(--pad) 20px; --c: var(--ink); overscroll-behavior: contain; }
+.t-event-only { margin: 8px 0; color: var(--muted); font-size: 13.5px; }
+.strip { list-style: none; margin: 0; padding: 0; }
+.strip li { display: grid; grid-template-columns: 30px 1fr auto; column-gap: 12px; align-items: center; min-height: 34px; }
+.s-rail { position: relative; align-self: stretch; display: grid; place-items: center; }
+.s-rail::before { content: ''; position: absolute; left: 50%; top: 0; bottom: 0; width: 6px; margin-left: -3px; background: var(--c); }
+.strip li:first-child .s-rail::before { top: 50%; }
+.strip li:last-child .s-rail::before { bottom: 50%; }
+.s-rail svg { position: relative; overflow: visible; }
+.glyph-station circle:first-child, .glyph-station rect { fill: var(--station); stroke: var(--ink); stroke-width: 2.5; }
+.glyph-station.lit circle:first-child, .glyph-station.lit rect { fill: var(--lamp); }
+.glyph-train path { fill: var(--t-train); stroke: #ffd43b; stroke-width: 3; stroke-linejoin: round; }
+.s-name { font-family: var(--font-map); font-size: 15px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.s-time { font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
+.s-sched { color: var(--muted); opacity: 0.75; font-size: 12.5px; font-weight: 400; text-decoration-thickness: 1.5px; }
+.s-exp.late { color: #c4470a; }
+.s-note { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+.strip .next .s-name, .strip .here .s-name, .strip .end .s-name { font-weight: 700; }
+.strip .next .s-time, .strip .here .s-time { color: var(--ink); font-weight: 600; }
+/* The stop it last left: greyed, as passed stations are on the map. */
+.strip .behind .s-rail::before { background: var(--behind-edge); }
+.strip .behind .glyph-station :is(circle, rect) { stroke: var(--behind-edge); fill: var(--behind-fill); }
+.strip .behind .s-name, .strip .behind .s-time, .strip .behind .s-exp { color: var(--behind-ink); }
+/* The train itself, between that stop and the next. */
+.strip .s-train { min-height: 42px; }
+/* The bell on a station's map marker. */
+.alarm-bell { pointer-events: none; }
+.alarm-bell path { fill: var(--bell-ink); stroke: var(--bell-ink); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
+/* Alarms: the chosen stop carries a bell; while choosing, the stops ahead are tappable. */
+.s-name .s-bell { display: inline-grid; vertical-align: -3px; margin-left: 6px; color: var(--bell); }
+.s-bell svg { width: 15px; height: 15px; fill: currentColor; }
+.vh { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.s-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: var(--hover); }
+.s-pick-field { flex: 1 1 180px; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.s-pick-field > span { display: grid; color: var(--bell); }
+.s-pick-field svg { width: 20px; height: 20px; }
+.s-pick select {
+  flex: 1; min-width: 0; font: inherit; font-size: 15px; font-weight: 600; color: var(--ink);
+  padding: 8px 32px 8px 10px; border-radius: 8px; border: 1px solid var(--rule-soft); background-color: var(--bg);
+  appearance: none; cursor: pointer;
+  background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%);
+  background-position: right 15px center, right 10px center; background-size: 5px 5px; background-repeat: no-repeat;
+}
+.s-pick select:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.s-pick-hint { flex-basis: 100%; margin: 0; font-size: 12.5px; color: var(--muted); }
+.s-pick-btns { display: flex; gap: 8px; }
+/* An alarm is set: said at the top of the stops, in the bell's colour. */
+.s-alarm { display: flex; align-items: center; gap: 10px; margin: 0 0 12px; padding: 10px 12px; border-radius: 10px; background: color-mix(in srgb, var(--bell) 14%, var(--bg)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bell) 40%, transparent); }
+.s-alarm-icon { display: grid; color: var(--bell); }
+.s-alarm-icon svg { width: 20px; height: 20px; fill: currentColor; }
+.s-alarm p { flex: 1; margin: 0; font-size: 14px; min-width: 0; }
+.s-alarm-when { display: block; font-size: 12.5px; color: var(--muted); }
+.s-alarm button { font: inherit; font-size: 13.5px; font-weight: 600; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--rule-soft); background: var(--bg); color: var(--ink); cursor: pointer; }
+.s-pick button { font: inherit; font-size: 13.5px; font-weight: 600; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--rule-soft); background: var(--bg); color: var(--ink); cursor: pointer; }
+.strip li.pickable { cursor: pointer; border-radius: 8px; margin: 0 -8px; padding: 0 8px; }
+.strip li.pickable:hover, .strip li.pickable:focus-visible { background: var(--hover); outline: none; }
+.strip li.pickable:focus-visible { box-shadow: inset 0 0 0 2px var(--ink); }
+.t-stops.busy { opacity: 0.6; pointer-events: none; }
+.strip .s-train svg { width: 30px; height: 30px; }
+.strip .s-train .s-rail::before { background: linear-gradient(var(--behind-edge) 50%, var(--c) 50%); }
+.s-event { grid-column: 2 / 4; font-size: 13px; color: var(--muted); }
+
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.late { font-weight: 600; }
+.late.ok { color: var(--ok); }
+.late.warn { color: #e67700; }
+.late.bad { color: #c92a2a; }
+
+.zoom { position: absolute; right: 16px; bottom: 16px; display: grid; gap: 6px; }
+.zoom button {
+  width: 36px; height: 36px; border-radius: 4px; border: 1.5px solid var(--edge);
+  background: var(--panel); font-size: 18px; cursor: pointer; color: var(--ink);
+}
+.zoom button:hover { background: var(--hover); }
+.zoom button { display: grid; place-items: center; padding: 0; }
+.zoom button svg { width: 18px; height: 18px; }
+
+@media (max-width: 640px) {
+  .brand h1 { font-size: 15px; }
+  .status { font-size: 12px; }
+  /* Bottom sheet: opens half-way; drag the handle up to expand, down to close. */
+  .panel {
+    --pad: 18px;
+    top: auto; left: 0; right: 0; bottom: 0; width: 100%; max-width: none; height: min(88dvh, 760px);
+    border: 0; border-top: 1.5px solid var(--edge); border-radius: 8px 8px 0 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    transform: translateY(100%);
+  }
+  .panel.open { transform: translateY(45%); }
+  .panel.open.expanded { transform: none; }
+  /* Choosing where you're going: just the top of the panel, the rest of the screen is map. */
+  .panel.open.peek:not(.expanded) { transform: translateY(calc(100% - var(--peek, 190px))); }
+  .panel.peek:not(.expanded) .b-lines { display: none; }
+  .panel.peek:not(.expanded) .b-head { padding-top: 6px; padding-bottom: 12px; }
+  .panel.peek:not(.expanded) .b-name { font-size: 22px; }
+  .panel.dragging { transition: none; }
+  .sheet-grab { display: block; flex: none; position: relative; height: 22px; cursor: grab; touch-action: none; }
+  /* The handle is part of the dark band at the top, so the panel's top reads as one block. */
+  .sheet-grab { background: var(--sign-bg); border-radius: 8px 8px 0 0; box-shadow: 0 1px 0 var(--sign-bg); /* no hairline gap at fractional offsets */ }
+  .sheet-grab::after {
+    content: ''; position: absolute; left: 50%; top: 8px; width: 36px; height: 4px; margin-left: -18px;
+    border-radius: 2px; background: rgb(255 255 255 / 0.28);
+  }
+  .panel { border-top: 0; }
+  /* With a photo, the handle sits over it. */
+  .panel:has(.t-photo:not([hidden])) .sheet-grab { position: absolute; left: 0; right: 0; top: 0; z-index: 2; background: none; }
+  .panel:has(.t-photo:not([hidden])) .sheet-grab::after { background: rgb(255 255 255 / 0.75); }
+  .panel .t-head, .panel .b-head, .panel .t-photo { touch-action: none; user-select: none; -webkit-user-select: none; }
+  .panel .close, .panel .share, .panel .star, .panel .alarm { top: 24px; }
+  .t-dest { font-size: 26px; }
+  body:has(.panel.open) .zoom { right: 16px; opacity: 0; pointer-events: none; }
+  .status .breakdown { display: none; }
+}
+
+/* ── Touch screens: finger-sized controls (about 44px) ───── */
+@media (pointer: coarse) {
+  .zoom { gap: 8px; }
+  .zoom button { width: 44px; height: 44px; border-radius: 4px; }
+  .zoom button svg { width: 22px; height: 22px; }
+  .panel .close, .panel .share, .panel .star, .panel .alarm { width: 40px; height: 40px; }
+  .panel .share { right: 58px; }
+  .panel .star, .panel .alarm { right: 102px; }
+  .panel .star svg, .panel .alarm svg { width: 20px; height: 20px; }
+  .panel .b-head { padding-right: 150px; }
+  .panel .close svg { width: 16px; height: 16px; }
+  .panel .share svg { width: 19px; height: 19px; }
+  /* The theme switch keeps its look; its tap area reaches past it. */
+  .theme-toggle::before { content: ''; position: absolute; inset: -12px -8px; }
+  .sheet-grab { height: 30px; }
+  .sheet-grab::after { top: 11px; }
+  .chooser button { min-height: 52px; }
+  .b-row { min-height: 52px; }
+}
+
+/* ── Stations are clickable → departure board ───────────── */
+/* ── MetroLink (planned): hollow line, small stations, quiet italic names ── */
+.metro { pointer-events: none; transition: opacity 0.25s; }
+.metro-core { stroke: var(--land); }
+.metro-stop, .metro-ix { fill: var(--station); stroke-width: 2; }
+.metro-ix { stroke: var(--ink); stroke-width: 2.5; }
+.metro-label { font-family: var(--font-map); font-size: 11.5px; font-style: italic; font-weight: 500; fill: var(--muted);
+  paint-order: stroke; stroke: var(--land); stroke-width: 4px; stroke-linejoin: round; }
+.map.focus .metro { opacity: 0.12; }
+.key-lines .swatch.planned { background: none; box-shadow: inset 0 0 0 3px var(--c); }
+.station { cursor: pointer; }
+.station .hit { fill: transparent; stroke: none; }
+/* Pointing at a station (marker or name): a heavier outline on the marker, and its name in bold. */
+.station.hover rect, .station.hover circle { stroke-width: 3.5; }
+.label.hover { font-weight: 700; }
+/* Selected: the name in bold yellow and the marker's outline heavier. */
+.station.selected-station rect, .station.selected-station circle { stroke: var(--ink); stroke-width: 4; }
+.label.selected-station { font-weight: 700; fill: var(--station-sel); }
+
+/* ── Station board: a station sign, then departures ────────── */
+.b-head { flex: none; padding: 20px 128px 16px var(--pad); background: var(--sign-bg); color: var(--sign-ink); }
+.b-name { margin: 0; display: flex; align-items: center; gap: 12px; font-family: var(--font-map); font-size: 28px; font-weight: 700; line-height: 1.1; letter-spacing: -0.02em; }
+.b-name .glyph-station { flex: none; width: 30px; height: 20px; }
+.b-lines { list-style: none; margin: 12px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13px; color: var(--sign-muted); }
+/* On the dark band the station marker keeps its white face and a light outline. */
+.b-head .glyph-station circle:first-child, .b-head .glyph-station rect { stroke: var(--sign-ink); fill: var(--sign-bg); }
+.b-lines li { display: flex; align-items: center; }
+.b-lines .swatch { background: var(--c); }
+.b-list { overflow: auto; padding: 14px var(--pad) 20px; overscroll-behavior: contain; }
+.b-span { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
+.b-empty { margin: 4px 0; color: var(--muted); font-size: 14px; }
+.b-rows { list-style: none; margin: 0 -10px; padding: 0; }
+.b-row {
+  display: grid; grid-template-columns: 50px 6px 1fr auto 22px; column-gap: 12px; align-items: center;
+  min-height: 48px; padding: 6px 10px; border-radius: 0; font-variant-numeric: tabular-nums;
+}
+.b-row + .b-row { box-shadow: 0 -1px 0 var(--rule-soft); }
+.b-row.live { cursor: pointer; }
+.b-row.live:hover, .b-row.live:focus-visible { background: var(--hover); box-shadow: none; outline: none; }
+.b-row.live:hover + .b-row, .b-row.live:focus-visible + .b-row { box-shadow: none; }
+.b-row.live:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.b-time { font-size: 15px; font-weight: 700; }
+.b-bar { align-self: stretch; margin: 4px 0; border-radius: 0; background: var(--c); }
+.b-dest { min-width: 0; display: grid; }
+.b-dest-name { font-family: var(--font-map); font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.b-late { font-size: 12px; font-weight: 600; color: #c4470a; }
+.b-late.bad { color: #c4470a; }
+.b-due { font-size: 13.5px; color: var(--muted); white-space: nowrap; }
+.b-live { display: grid; place-items: center; }
+.b-live .glyph-train path { stroke: var(--train-edge); stroke-width: 1.8; }
+/* A second group under the first ("At the platform", then "Leaving…"; live, then the timetable). */
+.b-rows + .b-span, .b-rows + .b-empty { margin-top: 18px; }
+.b-row.here .b-due { color: var(--ink); font-weight: 600; }
+
+/* ── Map furniture: title block, compass, Bull Island, Poolbeg ── */
+.title-block .tb-title { fill: var(--ink); font-family: var(--font-map); font-size: 36px; font-weight: 700; letter-spacing: -0.02em; }
+.compass .c-ring { fill: var(--panel); stroke: var(--land-edge); stroke-width: 1.2; }
+.compass .c-north { fill: var(--ink); }
+.compass .c-south { fill: var(--behind-edge); }
+.compass text { fill: var(--ink); font-size: 13px; font-weight: 700; }
+.map.focus .title-block, .map.focus .compass, .map.focus .bay-features { opacity: 0.5; }
+.bay-features .feature-label { fill: var(--sand-ink); font-size: 8.5px; font-style: italic; font-weight: 600; letter-spacing: 0.06em; }
+.bay-features .chimney { fill: var(--chimney); }
+.bay-features .band { fill: #ffffff; } /* red and white in both themes */
+
+/* ── Dark theme ─────────────────────────────────────────── */
+:root[data-theme="dark"] {
+  /* jake.ie's dark header colours (Leitrim green) */
+  --crumb-home: #ffffff;
+  --crumb-home-hover: #98a699;
+  --crumb-slash: #2b4a34;
+  --crumb-here: #3fae5f;
+  color-scheme: dark;
+  --bg: #161b21;
+  --ink: #e6e8eb;
+  --muted: #98a0aa;
+  --panel: #1c2229;
+  --rule: #2e3640;
+  --outside: #0f1317;
+  --land: #161b21;
+  --water: #10263a;
+  --wave: #1d3a55;
+  --wave-ink: #5f88aa;
+  --park: #1c2a1e;
+  --park-ink: #7b9a6d;
+  --hill-lit: #222a2f;
+  --hill-shade: #1b2226;
+  --scenery-ink: #6e7670;
+  --t-train: #f3f4f6;
+  --train-edge: #161b21;
+  --station: #161b21;
+  --lamp: #e0b400;
+  --sign-bg: #07090c; --sign-muted: #9aa1ab;
+  --station-sel: #f4c430;
+  --hover: #262e37;
+  --bell: #ffd43b;
+  --bell-ink: #15191e;
+  --rule-soft: #252c34;
+  --land-edge: #2a313a;
+  --road: #1f262e;
+  --road-casing: #2c343d;
+  --shield-bg: #232a32;
+  --shield-edge: #36404b;
+  --shield-ink: #8a939e;
+  --district: #4a524e;
+  --onward: #a3abb5;
+  --behind-edge: #5b636d;
+  --behind-fill: #1e242b;
+  --behind-ink: #6c747e;
+  --tag-bg: #3d3412;
+  --tag-ink: #f2d27a;
+  --sand: #3a3527;
+  --sand-ink: #8f8160;
+  --chimney: #c8553d;
+  --ok: #51cf66;
+  --live: #40c057;
+}
+/* Water drawn with inline colours (so it never falls back to black) gets its dark shades here. */
+:root[data-theme="dark"] .ripples path:nth-child(1) { stroke: #13304a; }
+:root[data-theme="dark"] .ripples path:nth-child(3) { stroke: #16344f; }
+:root[data-theme="dark"] .ripples path:nth-child(5) { stroke: #193956; }
+:root[data-theme="dark"] .waves path { stroke: #24476a; }
+:root[data-theme="dark"] .stadium .stand { fill: #232a31; stroke: #313941; }
+:root[data-theme="dark"] .stadium .pitch { fill: #1d2b1f; stroke: #2b3b2c; }
+:root[data-theme="dark"] .t-late.warn, :root[data-theme="dark"] .t-late.bad, :root[data-theme="dark"] .b-late { color: #ff922b; }
+:root[data-theme="dark"] .s-exp.late { color: #ff922b; }
+:root[data-theme="dark"] .b-late.bad { color: #ff922b; }
+:root[data-theme="dark"] .station.occupied rect, :root[data-theme="dark"] .station.occupied circle { stroke: var(--ink); }
+
+
+/* ── First-visit intro cards (intro.ts) ───────────────────── */
+.intro { position: fixed; inset: 0; z-index: 20; display: grid; place-items: center; padding: 16px;
+  background: rgb(10 12 16 / 0.45); opacity: 0; transition: opacity 0.25s; }
+.intro.on { opacity: 1; }
+.intro-card { width: min(400px, 100%); background: var(--land); border: 1.5px solid var(--edge); border-radius: 6px;
+  padding: 20px 22px 16px; color: var(--ink);
+  transform: translateY(10px) scale(0.98); transition: transform 0.3s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.intro.on .intro-card { transform: none; }
+.intro-art { height: 168px; border-radius: 4px; background: var(--bg); border: 1.5px solid var(--land-edge);
+  display: grid; place-items: center; overflow: hidden; }
+.intro-title { margin: 18px 0 6px; font-family: var(--font-map); font-size: 22px; font-weight: 700; letter-spacing: -0.015em; }
+.intro-text { margin: 0; font-size: 15px; line-height: 1.45; color: var(--muted); min-height: 44px; }
+.intro-foot { display: flex; align-items: center; gap: 8px; margin-top: 18px; }
+.intro-dots { display: flex; gap: 6px; margin-right: auto; }
+.intro-dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 4px; background: var(--land-edge); cursor: pointer; transition: width 0.2s, background 0.2s; }
+.intro-dots button[aria-selected="true"] { width: 22px; background: var(--ink); }
+.intro-foot > button { font: inherit; font-size: 15px; font-weight: 600; border-radius: 4px; cursor: pointer; min-height: 44px; padding: 0 16px; }
+.intro-skip { border: 0; background: none; color: var(--muted); }
+.intro-skip:hover { color: var(--ink); }
+.intro-next { border: 0; background: var(--ink); color: var(--land); }
+.intro-foot > button:focus-visible, .intro-dots button:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+
+/* The pictures: built from the map's own symbols. */
+.ix { display: grid; gap: 14px; justify-items: center; font-size: 13px; }
+.ix-card { display: grid; gap: 6px; min-width: 210px; padding: 10px 12px; border-radius: 4px; background: var(--land); border: 1.5px solid var(--land-edge); text-align: left; }
+.ix-label { font-size: 11.5px; color: var(--muted); }
+.ix-row { display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
+.ix-row b { font-family: var(--font-map); font-size: 17px; }
+.ix-track { position: relative; display: flex; align-items: center; gap: 44px; padding: 4px 6px; }
+.ix-rail { position: absolute; left: 14px; right: 14px; top: 50%; height: 6px; margin-top: -3px; border-radius: 3px; background: var(--c); }
+.ix-track .glyph-station, .ix-station .glyph-station { position: relative; width: 30px; height: 20px; }
+.ix-train { position: relative; display: grid; place-items: center; }
+.ix-train .glyph-train { width: 30px; height: 30px; }
+.ix-station { position: relative; display: flex; align-items: center; gap: 8px; }
+.ix-station b { font-family: var(--font-map); font-size: 16px; }
+.ix-dep { display: grid; grid-template-columns: 40px 4px 1fr auto; gap: 8px; align-items: center; font-variant-numeric: tabular-nums; }
+.ix-dep > span { font-weight: 700; }
+.ix-dep i { align-self: stretch; border-radius: 2px; background: var(--c); }
+.ix-dep b { font-family: var(--font-map); font-weight: 600; }
+.ix-dep em { font-style: normal; color: var(--muted); font-size: 12px; }
+.ix-key { justify-items: start; gap: 9px; font-size: 13.5px; }
+.ix-keyrow { display: flex; align-items: center; gap: 12px; }
+.ix-sym { flex: none; width: 60px; display: grid; place-items: center; }
+.ix-sym .legend-marker { margin: 0; }
+.ix-caveat { gap: 10px; }
+.ix-caveat .legend-marker { margin: 0; }
+.ix-caveat .t-issue { margin: 0; cursor: default; }
+.ix-keyrow .glyph-station { width: 30px; height: 20px; }
+@media (prefers-reduced-motion: reduce) { .intro-card { transition: none; } }
+
+/* ── "Going to…" on the station board (board.ts): a second station, direct trains only ── */
+.j-to { margin: 14px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; color: var(--sign-muted); }
+.j-to b { color: var(--sign-ink); font-weight: 700; }
+.j-go, .j-clear {
+  font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; border-radius: 4px; min-height: 34px; padding: 0 12px;
+  background: none; color: var(--sign-ink); border: 1.5px solid color-mix(in srgb, var(--sign-ink) 45%, transparent);
+}
+.j-go:hover, .j-clear:hover { background: rgb(255 255 255 / 0.1); }
+.j-go:focus-visible, .j-clear:focus-visible, .j-cancel:focus-visible { outline: 2px solid var(--sign-ink); outline-offset: 2px; }
+/* Search box: a white field on the dark band, like the panel's own sign. */
+.j-picking { flex-wrap: nowrap; }
+.j-field {
+  flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 40px; padding: 0 12px;
+  /* Follows the theme: the map's own paper and ink (light field in light mode, dark in dark). */
+  background: var(--land); border: 1.5px solid var(--edge); border-radius: 4px; cursor: text;
+}
+.j-field:focus-within { outline: 2px solid var(--lamp); outline-offset: 1px; }
+.j-glass { flex: none; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; }
+.j-input {
+  flex: 1; min-width: 0; border: 0; outline: 0; background: none; padding: 0;
+  font: inherit; font-size: 16px; /* 16px: phones don't zoom in on focus */ color: var(--ink);
+  caret-color: var(--ink);
+}
+.j-input::placeholder { color: var(--muted); }
+.j-cancel {
+  flex: none; font: inherit; font-size: 13.5px; font-weight: 600; background: none; border: 0; padding: 0 2px; min-height: 40px;
+  color: var(--sign-muted); cursor: pointer;
+}
+.j-cancel:hover { color: var(--sign-ink); }
+.j-hint { margin: 8px 0 0; font-size: 13px; color: var(--sign-muted); }
+/* Phone: a button shaped like the box; tapping it opens the search screen. */
+.j-open { font: inherit; font-size: 16px; color: var(--muted); text-align: left; }
+/* Phone search screen: plain page colours, the box at the top, suggestions under it. */
+.j-screen {
+  --pad: 18px;
+  position: fixed; inset: 0; z-index: 10; display: flex; flex-direction: column;
+  background: var(--land); color: var(--ink); padding-top: env(safe-area-inset-top);
+  animation: j-in 120ms ease-out;
+}
+@keyframes j-in { from { opacity: 0; } }
+.j-screen-bar { flex: none; display: flex; align-items: center; gap: 4px; padding: 10px 14px 10px 6px; }
+.j-back {
+  flex: none; width: 44px; height: 44px; display: grid; place-items: center; padding: 0;
+  background: none; border: 0; border-radius: 4px; color: var(--ink); cursor: pointer;
+}
+.j-back svg { fill: none; stroke: currentColor; stroke-width: 2.2; stroke-linecap: round; stroke-linejoin: round; }
+.j-screen .j-field { height: 46px; }
+.j-screen-from { flex: none; margin: 0; padding: 2px var(--pad) 10px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--rule); }
+.j-screen-from b { color: var(--ink); }
+.j-screen-list { flex: 1; overflow-y: auto; overscroll-behavior: contain; }
+.j-screen-list .b-empty { padding: 16px var(--pad); margin: 0; }
+/* Suggestions: in the list area, one station per row with its line colours. */
+.j-sugs { list-style: none; margin: 0; padding: 0; }
+.j-sug {
+  display: flex; align-items: center; gap: 12px; min-height: 48px; padding: 0 var(--pad);
+  border-bottom: 1px solid var(--rule-soft); cursor: pointer; font-size: 15.5px;
+}
+.j-sug .glyph-station { flex: none; }
+.j-sug-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+.j-sug-name b { color: var(--ink); font-weight: 700; }
+.j-sug-lines { flex: none; display: flex; gap: 4px; }
+.j-sug-lines i { display: block; width: 14px; height: 5px; border-radius: 3px; background: var(--c); }
+.j-sug.on, .j-sug:hover { background: var(--hover); }
+.j-sub { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (pointer: coarse) { .j-go, .j-clear { min-height: 40px; } .j-field { height: 44px; } .j-sug { min-height: 52px; } }

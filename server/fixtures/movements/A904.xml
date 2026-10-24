@@ -1,0 +1,174 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ArrayOfObjTrainMovements xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://api.irishrail.ie/realtime/">
+  <objTrainMovements>
+    <TrainCode>A904 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>CNLLY</LocationCode>
+    <LocationFullName>Dublin Connolly</LocationFullName>
+    <LocationOrder>1</LocationOrder>
+    <LocationType>O</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Sligo</TrainDestination>
+    <ScheduledArrival>00:00:00</ScheduledArrival>
+    <ScheduledDeparture>10:45:00</ScheduledDeparture>
+    <ExpectedArrival>00:00:00</ExpectedArrival>
+    <ExpectedDeparture>09:41:30</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure>09:41:30</Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart>1</AutoDepart>
+    <StopType>C</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>A904 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>DCDRA</LocationCode>
+    <LocationFullName>Drumcondra</LocationFullName>
+    <LocationOrder>2</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Sligo</TrainDestination>
+    <ScheduledArrival>10:50:00</ScheduledArrival>
+    <ScheduledDeparture>10:51:00</ScheduledDeparture>
+    <ExpectedArrival>09:47:00</ExpectedArrival>
+    <ExpectedDeparture>09:48:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>N</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>A904 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>BBRDG</LocationCode>
+    <LocationFullName>Broombridge</LocationFullName>
+    <LocationOrder>3</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Sligo</TrainDestination>
+    <ScheduledArrival>10:56:00</ScheduledArrival>
+    <ScheduledDeparture>10:57:00</ScheduledDeparture>
+    <ExpectedArrival>09:53:00</ExpectedArrival>
+    <ExpectedDeparture>09:54:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>A904 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>MYNTH</LocationCode>
+    <LocationFullName>Maynooth</LocationFullName>
+    <LocationOrder>4</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Sligo</TrainDestination>
+    <ScheduledArrival>11:17:00</ScheduledArrival>
+    <ScheduledDeparture>11:18:00</ScheduledDeparture>
+    <ExpectedArrival>10:14:00</ExpectedArrival>
+    <ExpectedDeparture>10:15:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>A904 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>KCOCK</LocationCode>
+    <LocationFullName>Kilcock</LocationFullName>
+    <LocationOrder>5</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Sligo</TrainDestination>
+    <ScheduledArrival>11:24:00</ScheduledArrival>
+    <ScheduledDeparture>11:25:00</ScheduledDeparture>
+    <ExpectedArrival>10:21:00</ExpectedArrival>
+    <ExpectedDeparture>10:22:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>A904 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>ENFLD</LocationCode>
+    <LocationFullName>Enfield</LocationFullName>
+    <LocationOrder>6</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Sligo</TrainDestination>
+    <ScheduledArrival>11:34:00</ScheduledArrival>
+    <ScheduledDeparture>11:35:00</ScheduledDeparture>
+    <ExpectedArrival>10:31:00</ExpectedArrival>
+    <ExpectedDeparture>10:32:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>A904 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>MLGAR</LocationCode>
+    <LocationFullName>Mullingar</LocationFullName>
+    <LocationOrder>7</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Sligo</TrainDestination>
+    <ScheduledArrival>12:00:00</ScheduledArrival>
+    <ScheduledDeparture>12:02:00</ScheduledDeparture>
+    <ExpectedArrival>10:57:00</ExpectedArrival>
+    <ExpectedDeparture>10:59:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>A904 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>LFORD</LocationCode>
+    <LocationFullName>Longford</LocationFullName>
+    <LocationOrder>8</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Sligo</TrainDestination>
+    <ScheduledArrival>12:30:00</ScheduledArrival>
+    <ScheduledDeparture>12:31:00</ScheduledDeparture>
+    <ExpectedArrival>11:27:00</ExpectedArrival>
+    <ExpectedDeparture>11:28:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>A904 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>SLIGO</LocationCode>
+    <LocationFullName>Sligo</LocationFullName>
+    <LocationOrder>9</LocationOrder>
+    <LocationType>D</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Sligo</TrainDestination>
+    <ScheduledArrival>13:59:00</ScheduledArrival>
+    <ScheduledDeparture>00:00:00</ScheduledDeparture>
+    <ExpectedArrival>12:56:00</ExpectedArrival>
+    <ExpectedDeparture>00:00:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+</ArrayOfObjTrainMovements>

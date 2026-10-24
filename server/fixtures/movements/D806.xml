@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ArrayOfObjTrainMovements xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://api.irishrail.ie/realtime/">
+  <objTrainMovements>
+    <TrainCode>D806 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>CNLLY</LocationCode>
+    <LocationFullName>Dublin Connolly</LocationFullName>
+    <LocationOrder>1</LocationOrder>
+    <LocationType>O</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Drogheda</TrainDestination>
+    <ScheduledArrival>00:00:00</ScheduledArrival>
+    <ScheduledDeparture>09:30:00</ScheduledDeparture>
+    <ExpectedArrival>00:00:00</ExpectedArrival>
+    <ExpectedDeparture>09:30:00</ExpectedDeparture>
+    <Arrival>09:28:00</Arrival>
+    <Departure>09:32:00</Departure>
+    <AutoArrival>1</AutoArrival>
+    <AutoDepart>1</AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>D806 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>HWTHJ</LocationCode>
+    <LocationFullName>Howth Junction</LocationFullName>
+    <LocationOrder>2</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Drogheda</TrainDestination>
+    <ScheduledArrival>09:45:00</ScheduledArrival>
+    <ScheduledDeparture>09:46:00</ScheduledDeparture>
+    <ExpectedArrival>09:49:00</ExpectedArrival>
+    <ExpectedDeparture>09:50:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>N</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>D806 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>GRGRD</LocationCode>
+    <LocationFullName>Clongriffin</LocationFullName>
+    <LocationOrder>3</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Drogheda</TrainDestination>
+    <ScheduledArrival>09:47:00</ScheduledArrival>
+    <ScheduledDeparture>09:48:00</ScheduledDeparture>
+    <ExpectedArrival>09:51:00</ExpectedArrival>
+    <ExpectedDeparture>09:52:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>D806 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>PMNCK</LocationCode>
+    <LocationFullName>Portmarnock</LocationFullName>
+    <LocationOrder>4</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Drogheda</TrainDestination>
+    <ScheduledArrival>09:50:00</ScheduledArrival>
+    <ScheduledDeparture>09:51:00</ScheduledDeparture>
+    <ExpectedArrival>09:54:00</ExpectedArrival>
+    <ExpectedDeparture>09:55:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>D806 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>MHIDE</LocationCode>
+    <LocationFullName>Malahide</LocationFullName>
+    <LocationOrder>5</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Drogheda</TrainDestination>
+    <ScheduledArrival>09:55:00</ScheduledArrival>
+    <ScheduledDeparture>09:56:00</ScheduledDeparture>
+    <ExpectedArrival>09:59:00</ExpectedArrival>
+    <ExpectedDeparture>10:00:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>D806 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>DBATE</LocationCode>
+    <LocationFullName>Donabate</LocationFullName>
+    <LocationOrder>6</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Drogheda</TrainDestination>
+    <ScheduledArrival>09:59:00</ScheduledArrival>
+    <ScheduledDeparture>10:00:00</ScheduledDeparture>
+    <ExpectedArrival>10:03:00</ExpectedArrival>
+    <ExpectedDeparture>10:04:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>D806 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>DGHDA</LocationCode>
+    <LocationFullName>Drogheda</LocationFullName>
+    <LocationOrder>7</LocationOrder>
+    <LocationType>D</LocationType>
+    <TrainOrigin>Dublin Connolly</TrainOrigin>
+    <TrainDestination>Drogheda</TrainDestination>
+    <ScheduledArrival>10:32:00</ScheduledArrival>
+    <ScheduledDeparture>00:00:00</ScheduledDeparture>
+    <ExpectedArrival>10:36:00</ExpectedArrival>
+    <ExpectedDeparture>00:00:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+</ArrayOfObjTrainMovements>

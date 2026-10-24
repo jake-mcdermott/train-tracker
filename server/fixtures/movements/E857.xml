@@ -1,0 +1,440 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ArrayOfObjTrainMovements xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://api.irishrail.ie/realtime/">
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>DLERY</LocationCode>
+    <LocationFullName>Dun Laoghaire</LocationFullName>
+    <LocationOrder>1</LocationOrder>
+    <LocationType>O</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>00:00:00</ScheduledArrival>
+    <ScheduledDeparture>09:33:00</ScheduledDeparture>
+    <ExpectedArrival>00:00:00</ExpectedArrival>
+    <ExpectedDeparture>09:33:00</ExpectedDeparture>
+    <Arrival>09:30:00</Arrival>
+    <Departure>09:36:30</Departure>
+    <AutoArrival>1</AutoArrival>
+    <AutoDepart>1</AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>SHILL</LocationCode>
+    <LocationFullName>Salthill and Monkstown</LocationFullName>
+    <LocationOrder>2</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>09:35:00</ScheduledArrival>
+    <ScheduledDeparture>09:35:30</ScheduledDeparture>
+    <ExpectedArrival>09:38:30</ExpectedArrival>
+    <ExpectedDeparture>09:38:42</ExpectedDeparture>
+    <Arrival>09:38:12</Arrival>
+    <Departure>09:39:42</Departure>
+    <AutoArrival>1</AutoArrival>
+    <AutoDepart>1</AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>SEAPT</LocationCode>
+    <LocationFullName>Seapoint</LocationFullName>
+    <LocationOrder>3</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>09:37:00</ScheduledArrival>
+    <ScheduledDeparture>09:37:30</ScheduledDeparture>
+    <ExpectedArrival>09:40:00</ExpectedArrival>
+    <ExpectedDeparture>09:40:30</ExpectedDeparture>
+    <Arrival>09:40:00</Arrival>
+    <Departure>09:41:30</Departure>
+    <AutoArrival>1</AutoArrival>
+    <AutoDepart>1</AutoDepart>
+    <StopType>C</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>BROCK</LocationCode>
+    <LocationFullName>Blackrock</LocationFullName>
+    <LocationOrder>4</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>09:39:30</ScheduledArrival>
+    <ScheduledDeparture>09:40:00</ScheduledDeparture>
+    <ExpectedArrival>09:43:30</ExpectedArrival>
+    <ExpectedDeparture>09:44:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>N</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>BTSTN</LocationCode>
+    <LocationFullName>Booterstown</LocationFullName>
+    <LocationOrder>5</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>09:41:30</ScheduledArrival>
+    <ScheduledDeparture>09:42:00</ScheduledDeparture>
+    <ExpectedArrival>09:45:30</ExpectedArrival>
+    <ExpectedDeparture>09:46:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>SIDNY</LocationCode>
+    <LocationFullName>Sydney Parade</LocationFullName>
+    <LocationOrder>6</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>09:44:00</ScheduledArrival>
+    <ScheduledDeparture>09:44:30</ScheduledDeparture>
+    <ExpectedArrival>09:48:00</ExpectedArrival>
+    <ExpectedDeparture>09:48:30</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>SMONT</LocationCode>
+    <LocationFullName>Sandymount</LocationFullName>
+    <LocationOrder>7</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>09:46:30</ScheduledArrival>
+    <ScheduledDeparture>09:47:00</ScheduledDeparture>
+    <ExpectedArrival>09:50:30</ExpectedArrival>
+    <ExpectedDeparture>09:51:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>LDWNE</LocationCode>
+    <LocationFullName>Lansdowne Road</LocationFullName>
+    <LocationOrder>8</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>09:48:30</ScheduledArrival>
+    <ScheduledDeparture>09:49:00</ScheduledDeparture>
+    <ExpectedArrival>09:52:30</ExpectedArrival>
+    <ExpectedDeparture>09:53:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>GCDK</LocationCode>
+    <LocationFullName>Grand Canal Dock</LocationFullName>
+    <LocationOrder>9</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>09:51:30</ScheduledArrival>
+    <ScheduledDeparture>09:52:30</ScheduledDeparture>
+    <ExpectedArrival>09:55:30</ExpectedArrival>
+    <ExpectedDeparture>09:56:30</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>DC427</LocationCode>
+    <LocationFullName></LocationFullName>
+    <LocationOrder>10</LocationOrder>
+    <LocationType>T</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>09:53:30</ScheduledArrival>
+    <ScheduledDeparture>09:53:30</ScheduledDeparture>
+    <ExpectedArrival>09:57:30</ExpectedArrival>
+    <ExpectedDeparture>09:57:30</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>PERSE</LocationCode>
+    <LocationFullName>Dublin Pearse</LocationFullName>
+    <LocationOrder>11</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>09:54:30</ScheduledArrival>
+    <ScheduledDeparture>09:55:30</ScheduledDeparture>
+    <ExpectedArrival>09:58:30</ExpectedArrival>
+    <ExpectedDeparture>09:59:30</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>TARA</LocationCode>
+    <LocationFullName>Tara Street</LocationFullName>
+    <LocationOrder>12</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>09:57:00</ScheduledArrival>
+    <ScheduledDeparture>09:58:00</ScheduledDeparture>
+    <ExpectedArrival>10:01:00</ExpectedArrival>
+    <ExpectedDeparture>10:02:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>CNLLY</LocationCode>
+    <LocationFullName>Dublin Connolly</LocationFullName>
+    <LocationOrder>13</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>10:02:00</ScheduledArrival>
+    <ScheduledDeparture>10:03:00</ScheduledDeparture>
+    <ExpectedArrival>10:06:00</ExpectedArrival>
+    <ExpectedDeparture>10:07:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>EWALL</LocationCode>
+    <LocationFullName></LocationFullName>
+    <LocationOrder>14</LocationOrder>
+    <LocationType>T</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>10:04:30</ScheduledArrival>
+    <ScheduledDeparture>10:04:30</ScheduledDeparture>
+    <ExpectedArrival>10:08:30</ExpectedArrival>
+    <ExpectedDeparture>10:08:30</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>CTARF</LocationCode>
+    <LocationFullName>Clontarf Road</LocationFullName>
+    <LocationOrder>15</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>10:06:00</ScheduledArrival>
+    <ScheduledDeparture>10:06:30</ScheduledDeparture>
+    <ExpectedArrival>10:10:00</ExpectedArrival>
+    <ExpectedDeparture>10:10:30</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>KLSTR</LocationCode>
+    <LocationFullName>Killester</LocationFullName>
+    <LocationOrder>16</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>10:08:30</ScheduledArrival>
+    <ScheduledDeparture>10:09:00</ScheduledDeparture>
+    <ExpectedArrival>10:12:30</ExpectedArrival>
+    <ExpectedDeparture>10:13:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>HTOWN</LocationCode>
+    <LocationFullName>Harmonstown</LocationFullName>
+    <LocationOrder>17</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>10:10:30</ScheduledArrival>
+    <ScheduledDeparture>10:11:00</ScheduledDeparture>
+    <ExpectedArrival>10:14:30</ExpectedArrival>
+    <ExpectedDeparture>10:15:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>RAHNY</LocationCode>
+    <LocationFullName>Raheny</LocationFullName>
+    <LocationOrder>18</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>10:12:30</ScheduledArrival>
+    <ScheduledDeparture>10:13:00</ScheduledDeparture>
+    <ExpectedArrival>10:16:30</ExpectedArrival>
+    <ExpectedDeparture>10:17:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>KBRCK</LocationCode>
+    <LocationFullName>Kilbarrack</LocationFullName>
+    <LocationOrder>19</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>10:14:30</ScheduledArrival>
+    <ScheduledDeparture>10:15:00</ScheduledDeparture>
+    <ExpectedArrival>10:18:30</ExpectedArrival>
+    <ExpectedDeparture>10:19:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>HWTHJ</LocationCode>
+    <LocationFullName>Howth Junction</LocationFullName>
+    <LocationOrder>20</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>10:16:30</ScheduledArrival>
+    <ScheduledDeparture>10:17:00</ScheduledDeparture>
+    <ExpectedArrival>10:20:30</ExpectedArrival>
+    <ExpectedDeparture>10:21:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>GRGRD</LocationCode>
+    <LocationFullName>Clongriffin</LocationFullName>
+    <LocationOrder>21</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>10:18:30</ScheduledArrival>
+    <ScheduledDeparture>10:19:00</ScheduledDeparture>
+    <ExpectedArrival>10:22:30</ExpectedArrival>
+    <ExpectedDeparture>10:23:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>PMNCK</LocationCode>
+    <LocationFullName>Portmarnock</LocationFullName>
+    <LocationOrder>22</LocationOrder>
+    <LocationType>S</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>10:21:00</ScheduledArrival>
+    <ScheduledDeparture>10:21:30</ScheduledDeparture>
+    <ExpectedArrival>10:25:00</ExpectedArrival>
+    <ExpectedDeparture>10:25:30</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+  <objTrainMovements>
+    <TrainCode>E857 </TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <LocationCode>MHIDE</LocationCode>
+    <LocationFullName>Malahide</LocationFullName>
+    <LocationOrder>23</LocationOrder>
+    <LocationType>D</LocationType>
+    <TrainOrigin>Dun Laoghaire</TrainOrigin>
+    <TrainDestination>Malahide</TrainDestination>
+    <ScheduledArrival>10:24:00</ScheduledArrival>
+    <ScheduledDeparture>00:00:00</ScheduledDeparture>
+    <ExpectedArrival>10:28:00</ExpectedArrival>
+    <ExpectedDeparture>00:00:00</ExpectedDeparture>
+    <Arrival></Arrival>
+    <Departure></Departure>
+    <AutoArrival></AutoArrival>
+    <AutoDepart></AutoDepart>
+    <StopType>-</StopType>
+  </objTrainMovements>
+</ArrayOfObjTrainMovements>

@@ -1,0 +1,462 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ArrayOfObjTrainPositions xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns="http://api.irishrail.ie/realtime/">
+  <objTrainPositions>
+    <TrainStatus>N</TrainStatus>
+    <TrainLatitude>52.0595</TrainLatitude>
+    <TrainLongitude>-9.50198</TrainLongitude>
+    <TrainCode>A305</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A305\nKillarney to Mallow\nExpected Departure 09:42</PublicMessage>
+    <Direction>To Mallow</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>N</TrainStatus>
+    <TrainLatitude>53.2951</TrainLatitude>
+    <TrainLongitude>-6.13498</TrainLongitude>
+    <TrainCode>E956</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E956\nDun Laoghaire to Howth\nExpected Departure 09:48</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>N</TrainStatus>
+    <TrainLatitude>53.3531</TrainLatitude>
+    <TrainLongitude>-6.24591</TrainLongitude>
+    <TrainCode>A108</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A108\nDublin Connolly to Belfast\nExpected Departure 09:50</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>N</TrainStatus>
+    <TrainLatitude>53.3531</TrainLatitude>
+    <TrainLongitude>-6.24591</TrainLongitude>
+    <TrainCode>D908</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>D908\nDublin Connolly to Maynooth\nExpected Departure 09:47</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>N</TrainStatus>
+    <TrainLatitude>53.3891</TrainLatitude>
+    <TrainLongitude>-6.07401</TrainLongitude>
+    <TrainCode>E413</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E413\nHowth to Dun Laoghaire\nExpected Departure 09:46</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>N</TrainStatus>
+    <TrainLatitude>53.712</TrainLatitude>
+    <TrainLongitude>-6.33538</TrainLongitude>
+    <TrainCode>P708</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>P708\nDrogheda to Dublin Connolly\nExpected Departure 09:48</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>N</TrainStatus>
+    <TrainLatitude>53.7955</TrainLatitude>
+    <TrainLongitude>-9.50885</TrainLongitude>
+    <TrainCode>A805</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A805\nWestport to Dublin Heuston\nExpected Departure 09:45</PublicMessage>
+    <Direction>To Dublin Heuston</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>N</TrainStatus>
+    <TrainLatitude>54.1085</TrainLatitude>
+    <TrainLongitude>-9.16146</TrainLongitude>
+    <TrainCode>A865</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A865\nBallina to Manulla Junction\nExpected Departure 09:35</PublicMessage>
+    <Direction>To Manulla Junction</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>0</TrainLatitude>
+    <TrainLongitude>0</TrainLongitude>
+    <TrainCode>A202</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A202\n07:00 - Dublin Heuston to Cork (2 mins late)\nDeparted Killarney Junction next stop Cork</PublicMessage>
+    <Direction>To Cork</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>0</TrainLatitude>
+    <TrainLongitude>0</TrainLongitude>
+    <TrainCode>A407</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A407\n08:55 - Limerick to Dublin Heuston (0 mins late)\nDeparted LJ461 next stop Thurles</PublicMessage>
+    <Direction>To Dublin Heuston</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>0</TrainLatitude>
+    <TrainLongitude>0</TrainLongitude>
+    <TrainCode>A802</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A802\n09:15 - Athlone to Westport (1 mins late)\nDeparted Athlone Midland Yard next stop Roscommon</PublicMessage>
+    <Direction>To Westport</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>0</TrainLatitude>
+    <TrainLongitude>0</TrainLongitude>
+    <TrainCode>B201</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>B201\n08:40 - Cork to Dublin Heuston (-10 mins late)\nArrived LJ895 next stop Limerick Junction</PublicMessage>
+    <Direction>To Dublin Heuston</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>52.1396</TrainLatitude>
+    <TrainLongitude>-8.65521</TrainLongitude>
+    <TrainCode>A302</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A302\n09:00 - Cork to Killarney (1 mins late)\nDeparted Mallow next stop Banteer</PublicMessage>
+    <Direction>To Killarney</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>52.992</TrainLatitude>
+    <TrainLongitude>-6.9762</TrainLongitude>
+    <TrainCode>A502</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A502\n07:20 - Dublin Heuston to Waterford (-3 mins late)\nDeparted Athy next stop Carlow</PublicMessage>
+    <Direction>To Waterford</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.146</TrainLatitude>
+    <TrainLongitude>-7.18055</TrainLongitude>
+    <TrainCode>A206</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A206\n09:00 - Dublin Heuston to Cork (2 mins late)\nDeparted Portarlington next stop Portlaoise</PublicMessage>
+    <Direction>To Cork</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.1545</TrainLatitude>
+    <TrainLongitude>-6.96542</TrainLongitude>
+    <TrainCode>P209</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>P209\n09:20 - Portlaoise to Dublin Heuston (0 mins late)\nDeparted Cherryville Junction next stop Kildare</PublicMessage>
+    <Direction>To Dublin Heuston</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.163</TrainLatitude>
+    <TrainLongitude>-6.90802</TrainLongitude>
+    <TrainCode>A507</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A507\n07:50 - Waterford to Dublin Heuston (0 mins late)\nDeparted Kildare next stop Dublin Heuston</PublicMessage>
+    <Direction>To Dublin Heuston</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.2469</TrainLatitude>
+    <TrainLongitude>-6.66386</TrainLongitude>
+    <TrainCode>A405</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A405\n07:45 - Limerick to Dublin Heuston (1 mins late)\nDeparted Sallins next stop Dublin Heuston</PublicMessage>
+    <Direction>To Dublin Heuston</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.2469</TrainLatitude>
+    <TrainLongitude>-6.66386</TrainLongitude>
+    <TrainCode>A706</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A706\n09:25 - Dublin Heuston to Galway (0 mins late)\nDeparted Sallins next stop Portarlington</PublicMessage>
+    <Direction>To Galway</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.2469</TrainLatitude>
+    <TrainLongitude>-6.66386</TrainLongitude>
+    <TrainCode>A707</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A707\n07:30 - Galway to Dublin Heuston (2 mins late)\nDeparted Sallins next stop Dublin Heuston</PublicMessage>
+    <Direction>To Dublin Heuston</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.2704</TrainLatitude>
+    <TrainLongitude>-7.49985</TrainLongitude>
+    <TrainCode>A803</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A803\n07:15 - Westport to Dublin Heuston (0 mins late)\nDeparted Tullamore next stop Portarlington</PublicMessage>
+    <Direction>To Dublin Heuston</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.2991</TrainLatitude>
+    <TrainLongitude>-6.16512</TrainLongitude>
+    <TrainCode>E857</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E857\n09:33 - Dun Laoghaire to Malahide (4 mins late)\nDeparted Seapoint next stop Blackrock</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3212</TrainLatitude>
+    <TrainLongitude>-8.60608</TrainLongitude>
+    <TrainCode>A702</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A702\n07:35 - Dublin Heuston to Galway (-3 mins late)\nArrived Attymon next stop Athenry</PublicMessage>
+    <Direction>To Galway</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.334</TrainLatitude>
+    <TrainLongitude>-6.37868</TrainLongitude>
+    <TrainCode>P207</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>P207\n08:20 - Portlaoise to Dublin Heuston (3 mins late)\nDeparted Park West and Cherry Orchard next stop Dublin Heuston</PublicMessage>
+    <Direction>To Dublin Heuston</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3347</TrainLatitude>
+    <TrainLongitude>-6.22979</TrainLongitude>
+    <TrainCode>E410</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E410\n09:03 - Malahide to Dun Laoghaire (0 mins late)\nDeparted Lansdowne Road next stop Sandymount</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3353</TrainLatitude>
+    <TrainLongitude>-6.45233</TrainLongitude>
+    <TrainCode>D204</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>D204\n09:20 - Dublin Heuston to Portlaoise (0 mins late)\nDeparted Adamstown next stop Hazelhatch</PublicMessage>
+    <Direction>To Portlaoise</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3397</TrainLatitude>
+    <TrainLongitude>-6.23773</TrainLongitude>
+    <TrainCode>E955</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E955\n09:18 - Dun Laoghaire to Howth (3 mins late)\nDeparted Grand Canal Dock next stop Dublin Pearse</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3629</TrainLatitude>
+    <TrainLongitude>-6.22753</TrainLongitude>
+    <TrainCode>E411</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E411\n09:19 - Howth to Dun Laoghaire (0 mins late)\nDeparted Clontarf Road next stop Dublin Connolly</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3755</TrainLatitude>
+    <TrainLongitude>-6.33135</TrainLongitude>
+    <TrainCode>P745</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>P745\n09:10 - Maynooth to Dublin Connolly (2 mins late)\nDeparted Ashtown next stop Pelletstown</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.378</TrainLatitude>
+    <TrainLongitude>-6.58993</TrainLongitude>
+    <TrainCode>A902</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A902\n09:05 - Dublin Connolly to Sligo (0 mins late)\nDeparted Maynooth next stop Kilcock</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.378</TrainLatitude>
+    <TrainLongitude>-6.58993</TrainLongitude>
+    <TrainCode>P746</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>P746\n09:38 - Maynooth to Dublin Connolly (1 mins late)\nDeparted Maynooth next stop Leixlip (Louisa Bridge)</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3786</TrainLatitude>
+    <TrainLongitude>-6.19131</TrainLongitude>
+    <TrainCode>E856</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E856\n09:03 - Dun Laoghaire to Malahide (0 mins late)\nArrived Harmonstown next stop Raheny</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3816</TrainLatitude>
+    <TrainLongitude>-6.37149</TrainLongitude>
+    <TrainCode>D907</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>D907\n09:17 - Dublin Connolly to Maynooth (5 mins late)\nArrived Castleknock next stop Coolmine</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.4169</TrainLatitude>
+    <TrainLongitude>-6.1512</TrainLongitude>
+    <TrainCode>D804</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>D804\n09:18 - Dublin Connolly to Drogheda (2 mins late)\nDeparted Portmarnock next stop Malahide</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.4169</TrainLatitude>
+    <TrainLongitude>-6.1512</TrainLongitude>
+    <TrainCode>P706</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>P706\n08:48 - Drogheda to Dublin Connolly (11 mins late)\nDeparted Portmarnock next stop Clongriffin</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.4175</TrainLatitude>
+    <TrainLongitude>-6.46483</TrainLongitude>
+    <TrainCode>P332</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>P332\n09:38 - M3 Parkway to Clonsilla (0 mins late)\nArrived Dunboyne next stop Hansfield</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.4509</TrainLatitude>
+    <TrainLongitude>-6.15649</TrainLongitude>
+    <TrainCode>E412</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E412\n09:33 - Malahide to Dun Laoghaire (6 mins late)\nDeparted Malahide next stop Portmarnock</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.712</TrainLatitude>
+    <TrainLongitude>-6.33538</TrainLongitude>
+    <TrainCode>A105</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A105\n08:00 - Belfast to Dublin Connolly (-1 mins late)\nDeparted Drogheda next stop Dublin Connolly</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.712</TrainLatitude>
+    <TrainLongitude>-6.33538</TrainLongitude>
+    <TrainCode>A106</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A106\n08:50 - Dublin Connolly to Belfast (1 mins late)\nDeparted Drogheda next stop Dundalk</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.9676</TrainLatitude>
+    <TrainLongitude>-8.30438</TrainLongitude>
+    <TrainCode>A905</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A905\n09:05 - Sligo to Dublin Connolly (3 mins late)\nArrived Boyle next stop Carrick on Shannon</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>54.0007</TrainLatitude>
+    <TrainLongitude>-6.41291</TrainLongitude>
+    <TrainCode>A104</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A104\n07:50 - Dublin Connolly to Belfast (8 mins late)\nDeparted Dundalk next stop Newry</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>T</TrainStatus>
+    <TrainLatitude>53.0371</TrainLatitude>
+    <TrainLongitude>-7.30086</TrainLongitude>
+    <TrainCode>D203</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>D203\n08:20 - Dublin Heuston to Portlaoise(0 mins late)\nTERMINATED Portlaoise at 09:32</PublicMessage>
+    <Direction>To Portlaoise</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>T</TrainStatus>
+    <TrainLatitude>53.2951</TrainLatitude>
+    <TrainLongitude>-6.13498</TrainLongitude>
+    <TrainCode>E409</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E409\n08:46 - Howth to Dun Laoghaire(2 mins late)\nTERMINATED Dun Laoghaire at 09:41</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>T</TrainStatus>
+    <TrainLatitude>53.3531</TrainLatitude>
+    <TrainLongitude>-6.24591</TrainLongitude>
+    <TrainCode>A903</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A903\n06:40 - Sligo to Dublin Connolly(-3 mins late)\nTERMINATED Dublin Connolly at 09:39</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>T</TrainStatus>
+    <TrainLatitude>53.3891</TrainLatitude>
+    <TrainLongitude>-6.07401</TrainLongitude>
+    <TrainCode>E954</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E954\n08:48 - Dun Laoghaire to Howth(-1 mins late)\nTERMINATED Howth at 09:38</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3531</TrainLatitude>
+    <TrainLongitude>-6.24591</TrainLongitude>
+    <TrainCode>A904</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>A904\n10:45 - Dublin Connolly to Sligo (-63 mins late)\nDeparted Dublin Connolly next stop Drumcondra</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3786</TrainLatitude>
+    <TrainLongitude>-6.19131</TrainLongitude>
+    <TrainCode>D806</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>D806\n09:30 - Dublin Connolly to Drogheda (4 mins late)\nArrived Harmonstown next stop Howth Junction</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3206</TrainLatitude>
+    <TrainLongitude>-6.21112</TrainLongitude>
+    <TrainCode>E960</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E960\n09:25 - Bray to Howth (1 mins late)\nArrived Sydney Parade next stop Sandymount</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.3206</TrainLatitude>
+    <TrainLongitude>-6.21112</TrainLongitude>
+    <TrainCode>E961</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E961\n09:20 - Malahide to Bray (2 mins late)\nArrived Sydney Parade next stop Booterstown</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.392</TrainLatitude>
+    <TrainLongitude>-6.11448</TrainLongitude>
+    <TrainCode>E962</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E962\n09:10 - Bray to Howth (0 mins late)\nArrived Sutton next stop Howth</PublicMessage>
+    <Direction>Northbound</Direction>
+  </objTrainPositions>
+  <objTrainPositions>
+    <TrainStatus>R</TrainStatus>
+    <TrainLatitude>53.392</TrainLatitude>
+    <TrainLongitude>-6.11448</TrainLongitude>
+    <TrainCode>E963</TrainCode>
+    <TrainDate>03 Oct 2026</TrainDate>
+    <PublicMessage>E963\n09:38 - Howth to Bray (0 mins late)\nArrived Sutton next stop Bayside</PublicMessage>
+    <Direction>Southbound</Direction>
+  </objTrainPositions>
+</ArrayOfObjTrainPositions>

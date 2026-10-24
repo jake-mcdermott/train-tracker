@@ -1,0 +1,17 @@
+{
+  "id": "/trains",
+  "name": "Live Dublin Trains",
+  "short_name": "Trains",
+  "description": "Every DART, commuter and intercity train around Dublin, on one map.",
+  "start_url": "/trains",
+  "scope": "/trains",
+  "display": "standalone",
+  "background_color": "#0f1317",
+  "theme_color": "#0f1317",
+  "icons": [
+    { "src": "/trains/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/trains/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/trains/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "maskable" },
+    { "src": "/trains/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

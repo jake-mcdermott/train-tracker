@@ -1,0 +1,27 @@
+# Podman Quadlet: runs Live Dublin Trains as a locked-down container that starts
+# with your login and restarts if it stops. Install with:
+#   mkdir -p ~/.config/containers/systemd && cp deploy/trains.container ~/.config/containers/systemd/
+#   systemctl --user daemon-reload && systemctl --user start trains
+[Unit]
+Description=Live Dublin Trains
+After=network-online.target
+
+[Container]
+Image=localhost/trains:latest
+ContainerName=trains
+# Only reachable from this machine (Tailscale Funnel connects to it locally).
+PublishPort=127.0.0.1:3100:8080
+# Nothing in the container can be changed, no extra privileges, no Linux capabilities.
+ReadOnly=true
+Tmpfs=/tmp
+DropCapability=all
+NoNewPrivileges=true
+# A tiny init process, so stopping or restarting the service stops the server at once.
+RunInit=true
+# No access to your files: nothing from the host is mounted in.
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=default.target
