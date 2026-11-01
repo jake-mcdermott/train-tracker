@@ -153,6 +153,28 @@ test('a train heading off the map runs to where its line leaves it, then leaves'
   assert.equal(c!.position, null);
 });
 
+test('a train past the map edge stays off it when it passes an unknown signal', () => {
+  const galway = (msg: string, lat = '0', lon = '0') => [{
+    TrainStatus: 'R', TrainLatitude: lat, TrainLongitude: lon, TrainCode: 'A522', TrainDate: '26 Oct 2026', Direction: 'To Galway',
+    PublicMessage: 'A522\\n19:35 - Dublin Heuston to Galway\\n' + msg,
+  }] as never;
+  const t = '2026-10-26T20:40:00.000Z';
+  // Left Portarlington, reported at Tullamore, then "Clonydonnin" (a signal between Clara and Athlone).
+  const tracker = new StateTracker();
+  normaliseTrains(galway('Departed Portarlington next stop Tullamore'), tracker, t);
+  normaliseTrains(galway('Departed Tullamore next stop Clara'), tracker, t);
+  const [a] = normaliseTrains(galway('Departed Clonydonnin next stop Athlone'), tracker, t);
+  assert.equal(a!.position, null);
+  // Straight from Portarlington to Clonydonnin, with Irish Rail's position out near Clara.
+  const tracker2 = new StateTracker();
+  normaliseTrains(galway('Departed Portarlington next stop Tullamore'), tracker2, t);
+  const [b] = normaliseTrains(galway('Departed Clonydonnin next stop Athlone', '53.3389', '-7.6128'), tracker2, t);
+  assert.equal(b!.position, null);
+  // Coming back east: "Departed Clonydonnin next stop Clara" is off the map too.
+  const [c] = normaliseTrains(galway('Departed Clonydonnin next stop Clara'), new StateTracker(), t);
+  assert.equal(c!.position, null);
+});
+
 test('every train left off the map says why', async () => {
   const { hiddenReason } = await import('./trains.ts');
   const trains = normaliseTrains(parseCurrentTrainsXml(xml), new StateTracker(), new Date(FIXTURE_CLOCK).toISOString(), FIXTURE_CLOCK);

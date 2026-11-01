@@ -57,7 +57,14 @@ export interface Network {
    * Lets us draw a train's on-map route (and pick its line) from just
    * "Connolly → Sligo", before its timetable has loaded.
    */
-  gateways: { node: string; places: string[]; /** Sign shown where the line leaves the map, e.g. "To Sligo". */ label: string }[];
+  gateways: {
+    node: string;
+    places: string[];
+    /** Sign shown where the line leaves the map, e.g. "To Sligo". */
+    label: string;
+    /** Trains leave the map here, but no stub or sign is drawn (minor branches, to keep the map clean). */
+    quiet?: boolean;
+  }[];
 }
 
 /* ---------- Live trains ---------- */

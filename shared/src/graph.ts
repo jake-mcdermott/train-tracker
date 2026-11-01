@@ -81,6 +81,15 @@ export interface StationIndex {
   place(name: string): string | undefined;
   /** Nearest station within `maxKm`, for trains reported only by lat/lon. */
   nearest(lat: number, lon: number, maxKm?: number): StationNode | undefined;
+  /**
+   * Teach it Irish Rail's own station list (getAllStationsXML). A map station
+   * whose id isn't one of Irish Rail's codes is matched by name, else by
+   * position, and the real code is then accepted everywhere and used for API
+   * calls. Returns the map stations it couldn't match.
+   */
+  learnCodes(list: { code: string; name: string; lat: number; lon: number }[]): { corrected: Record<string, string>; unmatched: string[] };
+  /** The code to send to Irish Rail for a map station (its id, unless learnCodes found otherwise). */
+  apiCode(id: string): string;
 }
 
 export function buildStationIndex(net: Network): StationIndex {
@@ -93,12 +102,53 @@ export function buildStationIndex(net: Network): StationIndex {
     names.set(normaliseName(s.apiName), s);
     if (s.label) names.set(normaliseName(s.label.replace(/\n/g, ' ')), s);
   }
+  const apiCodes = new Map<string, string>();
   const gateways = new Map<string, string>();
   for (const g of net.gateways ?? []) for (const p of g.places) gateways.set(normaliseName(p), g.node);
   return {
     byCode: (code) => codes.get(code.trim().toUpperCase()),
     byName: (name) => names.get(normaliseName(name)),
     place: (name) => names.get(normaliseName(name))?.id ?? gateways.get(normaliseName(name)),
+    learnCodes(list) {
+      const byCodeApi = new Map(list.map((s) => [s.code.trim().toUpperCase(), s]));
+      const byName = new Map(list.map((s) => [normaliseName(s.name), s]));
+      const near = (s: StationNode, x: { lat: number; lon: number }, km: number) =>
+        Number.isFinite(x.lat) && haversineKm(s.lat, s.lon, x.lat, x.lon) < km;
+      const corrected: Record<string, string> = {};
+      const unmatched: string[] = [];
+      const claimed = new Set<string>();
+      const take = (s: StationNode, hit: { code: string; lat: number; lon: number }) => {
+        const code = hit.code.trim().toUpperCase();
+        claimed.add(code);
+        corrected[s.id] = code;
+        apiCodes.set(s.id, code);
+        codes.set(code, s);
+        // Irish Rail's position is the accurate one (ours was placed by hand).
+        if (Number.isFinite(hit.lat) && Number.isFinite(hit.lon) && hit.lat !== 0) { s.lat = hit.lat; s.lon = hit.lon; }
+      };
+      // 1. Our id is a real code, and it's this station (not some other one that happens to have it).
+      const left: StationNode[] = [];
+      for (const s of stations) {
+        const same = byCodeApi.get(s.id);
+        if (same && (normaliseName(same.name) === normaliseName(s.apiName) || near(s, same, 2))) claimed.add(s.id);
+        else left.push(s);
+      }
+      // 2. By name. 3. Failing that, the nearest unclaimed station within 800 m.
+      const later: StationNode[] = [];
+      for (const s of left) {
+        const hit = byName.get(normaliseName(s.apiName)) ?? (s.label ? byName.get(normaliseName(s.label.replace(/\n/g, ' '))) : undefined);
+        if (hit && !claimed.has(hit.code.trim().toUpperCase())) take(s, hit);
+        else later.push(s);
+      }
+      for (const s of later) {
+        const hit = list.filter((x) => !claimed.has(x.code.trim().toUpperCase()) && near(s, x, 0.8))
+          .sort((a, b) => haversineKm(s.lat, s.lon, a.lat, a.lon) - haversineKm(s.lat, s.lon, b.lat, b.lon))[0];
+        if (hit) take(s, hit);
+        else unmatched.push(s.id);
+      }
+      return { corrected, unmatched };
+    },
+    apiCode: (id) => apiCodes.get(id) ?? id,
     nearest(lat, lon, maxKm = 0.4) {
       let best: StationNode | undefined;
       let bestKm = maxKm;

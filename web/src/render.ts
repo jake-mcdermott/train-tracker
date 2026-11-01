@@ -39,6 +39,7 @@ export function renderMap(container: HTMLElement, net: Network, geo: Geometry): 
   // Where a line carries on beyond the map: a dashed stub in the line's colour and a "To …" sign.
   const onward = el('g', { class: 'onward' }, linesG);
   for (const gw of net.gateways) {
+    if (gw.quiet) continue;
     const node = net.nodes[gw.node];
     const seg = [...geo.segments.values()].find((sg) => sg.from === gw.node || sg.to === gw.node);
     if (!node || !seg) continue;

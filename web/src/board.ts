@@ -98,7 +98,7 @@ export function createStationBoard(d: BoardDeps) {
     showStar();
     toast(on ? 'Unstarred' : `The map will open on ${nameOf(stationId)}`);
   };
-  d.root.querySelector<HTMLButtonElement>('.share')!.onclick = () => void shareCurrent(`Live Dublin Trains: ${d.root.querySelector('h3')?.textContent?.trim() ?? ''}`);
+  d.root.querySelector<HTMLButtonElement>('.share')!.onclick = () => void shareCurrent(`Jake McDermott / trains: ${d.root.querySelector('h3')?.textContent?.trim() ?? ''}`);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && stationId) close(); });
   list.addEventListener('keydown', (e) => {
     const row = (e.target as Element).closest<HTMLElement>('[data-train]');

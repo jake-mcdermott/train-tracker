@@ -1,5 +1,5 @@
 import { inflateRawSync } from 'node:zlib';
-import type { JourneyOption, Network } from '@tt/shared';
+import { normaliseName, type JourneyOption, type Network } from '@tt/shared';
 import { dublinToIso } from './time.ts';
 
 /**
@@ -11,6 +11,8 @@ export const GTFS_URL = 'https://www.transportforireland.ie/transitData/Data/GTF
 
 /** Timetable stops further than this from every map station are ignored. */
 const MATCH_METRES = 600;
+/** A stop whose name matches a map station is that station if it's at least this close (our positions are approximate). */
+const NAME_MATCH_METRES = 15_000;
 
 interface TripStop { station: string; arr: number; dep: number; board: boolean; alight: boolean }
 interface Trip { service: string; code: string; headsign: string; stops: TripStop[] }
@@ -35,13 +37,24 @@ export class Timetable {
     const files = unzip(zip, ['stops.txt', 'trips.txt', 'stop_times.txt', 'calendar.txt', 'calendar_dates.txt']);
     if (!files['stop_times.txt'] || !files['trips.txt'] || !files['stops.txt']) throw new Error('not a GTFS zip');
 
-    // Timetable stop → map station, by distance (names differ: "Dublin Connolly" vs "Connolly").
+    // Timetable stop → map station: by name ("Cork (Kent)" is Cork, "Dublin Connolly"
+    // is Connolly) when it's in the right area, else the nearest within MATCH_METRES.
     const stations = Object.values(this.net.nodes).filter((n) => n.kind === 'station' && n.lat != null && n.lon != null) as
-      { id: string; lat: number; lon: number }[];
+      { id: string; lat: number; lon: number; apiName: string; label?: string }[];
+    const named = new Map<string, (typeof stations)[number]>();
+    for (const st of stations) {
+      named.set(normaliseName(st.apiName), st);
+      if (st.label) named.set(normaliseName(st.label.replace(/\n/g, ' ')), st);
+    }
     const stationOf = new Map<string, string>();
     for (const s of csv(files['stops.txt'])) {
       const lat = Number(s.stop_lat), lon = Number(s.stop_lon);
       if (!Number.isFinite(lat) || !Number.isFinite(lon)) continue;
+      const name = s.stop_name ?? '';
+      const byName = [name, name.replace(/\s*\(.*\)\s*/g, ' ')]
+        .map((n) => named.get(normaliseName(n)))
+        .find((st) => st && metres(lat, lon, st.lat, st.lon) < NAME_MATCH_METRES);
+      if (byName) { stationOf.set(s.stop_id!, byName.id); continue; }
       let best: string | null = null, bestM = MATCH_METRES;
       for (const st of stations) {
         const m = metres(lat, lon, st.lat, st.lon);

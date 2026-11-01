@@ -3,7 +3,7 @@ import { clock, esc, lateClass, shortName } from './format.ts';
 import { lastEvent, STOCK_NAME, stockFor, trainKind, type Stock } from './describe.ts';
 import { attachSheet } from './sheet.ts';
 import { SHARE_ICON, shareCurrent, toast } from './share.ts';
-import { AlarmError, alarmFor, clearAlarm, forgetAlarm, setAlarm } from './alarm.ts';
+import { AlarmError, alarmFor, clearAlarm, forgetAlarm, onAlarmsChange, setAlarm } from './alarm.ts';
 import { api, BASE } from './base.ts';
 import { BELL_ICON, CLOSE_ICON, stationIcon, trainIcon } from './glyphs.ts';
 
@@ -80,8 +80,6 @@ export function createPanel(d: PanelDeps) {
 
   d.root.innerHTML = `
     <button class="close" aria-label="Close">${CLOSE_ICON}</button>
-    <button class="share" aria-label="Share this train" title="Share this train">${SHARE_ICON}</button>
-    <button class="alarm" aria-pressed="false" aria-label="Set an alarm" title="Alarm: get notified as it nears a stop">${BELL_ICON}</button>
     <figure class="t-photo" hidden><img alt="" /></figure>
     <header class="t-head"></header>
     <section class="t-now" aria-live="off"></section>
@@ -98,21 +96,23 @@ export function createPanel(d: PanelDeps) {
   const now = d.root.querySelector<HTMLElement>('.t-now')!;
   const list = d.root.querySelector<HTMLElement>('.t-stops')!;
   d.root.querySelector<HTMLButtonElement>('.close')!.onclick = () => close();
-  d.root.querySelector<HTMLButtonElement>('.share')!.onclick = () => void shareCurrent(`Live Dublin Trains: ${d.root.querySelector('h3')?.textContent?.trim() ?? ''}`);
   document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && code) { if (picking) { picking = false; renderStops(); } else close(); } });
 
   // ── Alarms ──
-  const bell = d.root.querySelector<HTMLButtonElement>('.alarm')!;
+  // The "Alert me" button lives in the header (renderHead), under the train's name.
   const current = () => { const t = code ? d.getTrain(code) : undefined; return t ? { t, a: alarmFor(t.code, t.date) } : null; };
-  function showBell() {
-    const a = current()?.a;
-    bell.setAttribute('aria-pressed', String(!!a));
-    bell.setAttribute('aria-label', a ? `Alarm set for ${a.stationName}` : 'Set an alarm');
-    bell.title = a ? `Alarm: ${a.stationName}` : 'Alarm: get notified as it nears a stop';
-  }
-  bell.onclick = () => {
-    if (!Array.isArray(stops)) { toast(stops === 'loading' ? "Getting this train's stops…" : "No timetable for this train, so alarms can't be set."); return; }
+  function showBell() { if (code && d.getTrain(code)) renderHead(); }
+  // Removed from the map's banner, or finished: redraw straight away.
+  onAlarmsChange(() => { if (code && d.getTrain(code) && !busy) { renderHead(); renderStops(); } });
+  head.addEventListener('click', (e) => {
+    const t = e.target as Element;
+    if (t.closest('[data-alarm-btn]')) toggleAlarm();
+    else if (t.closest('[data-share-btn]')) void shareCurrent(`Jake McDermott / trains: ${head.querySelector('h3')?.textContent?.trim() ?? ''}`);
+  });
+  function toggleAlarm() {
+    if (!Array.isArray(stops)) { toast(stops === 'loading' ? 'Loading stops…' : "Alerts aren't available for this train."); return; }
     picking = !picking;
+    renderHead();
     renderStops();
     // On a phone the stops are below the half-open panel: open it fully to show them.
     if (picking) { sheet.expand(true); list.querySelector('.s-pick')?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
@@ -120,9 +120,9 @@ export function createPanel(d: PanelDeps) {
   list.addEventListener('click', (e) => {
     const target = e.target as Element;
     const act = target.closest<HTMLElement>('[data-alarm-act]')?.dataset.alarmAct;
-    if (act === 'done') { picking = false; renderStops(); return; }
+    if (act === 'done') { picking = false; renderHead(); renderStops(); return; }
     if (act === 'remove') { void removeAlarm(); return; }
-    if (act === 'change') { picking = true; renderStops(); return; }
+    if (act === 'change') { picking = true; renderHead(); renderStops(); return; }
     const stopId = target.closest<HTMLElement>('[data-alarm-stop]')?.dataset.alarmStop;
     if (picking && stopId) void chooseStop(stopId);
   });
@@ -140,19 +140,17 @@ export function createPanel(d: PanelDeps) {
     busy = true;
     list.classList.add('busy');
     try {
-      const set = await setAlarm(c.t.code, c.t.date, stopId);
+      const stopName = Array.isArray(stops) ? stops.find((s) => s.nodeId === stopId)?.name : undefined;
+      const set = await setAlarm(c.t.code, c.t.date, stopId, shortName(stopName ?? stopId));
       picking = false;
-      // Say only what's still to come ("at 5 min" for a train 7 min away; no "leaves" where it ends).
-      const ends = Array.isArray(stops) && stops.some((s) => s.nodeId === stopId && s.kind === 'destination');
-      const marks = [20, 15, 10, 5].filter((m) => set.mins == null || m < set.mins);
-      const when = [
-        marks.length ? `at ${marks.length > 1 ? `${marks.slice(0, -1).join(', ')} and ${marks.at(-1)}` : marks[0]} min` : '',
-        "when it's due", ends ? 'when it arrives' : 'when it arrives and leaves',
-      ].filter(Boolean);
-      const away = set.mins != null && set.mins > 0 ? ` It's about ${set.mins} min away.` : '';
-      toast(`Alarm set for ${set.stationName}.${away} You'll be notified ${when.slice(0, -1).join(', ')} and ${when.at(-1)}.`);
+      if (set.local) {
+        // No background push here: say so plainly, with the one fix if there is one.
+        toast(`🔔 Alert set: ${set.stationName} · keep this page open${set.tip ? `. ${set.tip}` : ''}`);
+        return;
+      }
+      toast(`🔔 Alert set: ${set.stationName}`);
     } catch (err) {
-      toast(err instanceof AlarmError ? err.message : "Couldn't set the alarm. Try again in a moment.");
+      toast(err instanceof AlarmError && err.message ? err.message : "Couldn't set the alert. Try again.");
     } finally {
       busy = false;
       list.classList.remove('busy');
@@ -166,7 +164,7 @@ export function createPanel(d: PanelDeps) {
     const name = c.a.stationName;
     await clearAlarm(c.t.code, c.t.date);
     picking = false;
-    toast(`Alarm for ${name} removed`);
+    toast(`Alert removed: ${name}`);
     showBell();
     renderStops();
   }
@@ -229,6 +227,13 @@ export function createPanel(d: PanelDeps) {
     photoImg.src = photoUrl(kind);
   }
 
+  /** "Alert me", or once set "Alert: Dun Laoghaire" (tap to change). */
+  function alertButton(t: Train): string {
+    const a = alarmFor(t.code, t.date);
+    return `<button class="t-alert${a ? ' on' : ''}" type="button" data-alarm-btn aria-pressed="${a ? 'true' : 'false'}"${picking ? ' aria-expanded="true"' : ''}>`
+      + `${BELL_ICON}<span>${a ? `Alert: <b>${esc(a.stationName)}</b>` : 'Alert me'}</span></button>`;
+  }
+
   function renderHead() {
     const t = d.getTrain(code!)!;
     renderPhoto(t);
@@ -242,6 +247,7 @@ export function createPanel(d: PanelDeps) {
         <p class="t-sub"><span class="swatch" aria-hidden="true"></span>${esc(trainKind(t))} from ${esc(shortName(t.origin ?? '?'))}</p>
         ${late ? `<span class="t-late ${lateClass(t.lateMins)}">${late}</span>` : ''}
       </div>
+      <div class="t-actions">${alertButton(t)}<button class="t-share" type="button" data-share-btn aria-label="Share this train">${SHARE_ICON}<span>Share</span></button></div>
       ${issue ? `<p class="t-issue" title="${esc(t.issues.map((i) => i.message).join('\n\n'))}">${issue.kind === 'stale' ? 'No recent update, so its position may be out of date.' : issue.kind === 'lost' ? esc(issue.message) : 'Irish Rail\'s data for this train looks wrong.'}</p>` : ''}`;
   }
 
@@ -365,8 +371,11 @@ export function createPanel(d: PanelDeps) {
     // The alarm's stop, if it's still ahead (once the train has gone past, forget it).
     let alarm = alarmFor(t.code, t.date);
     const aheadIds = new Set(ahead.filter((s) => !isHere(s)).map((s) => s.nodeId));
-    const atAlarm = alarm && ahead.some((s) => isHere(s) && s.nodeId === alarm!.station);
-    if (alarm && !aheadIds.has(alarm.station) && !atAlarm) { forgetAlarm(t.code, t.date); alarm = null; showBell(); }
+    // Standing at the alert's station keeps it (it still says when it leaves), except
+    // at the end of the line: arriving there is the end of the alert.
+    const atAlarm = alarm && ahead.some((s) => isHere(s) && s.nodeId === alarm!.station && s.kind !== 'destination');
+    const reachedEnd = alarm && t.activity.kind === 'terminated';
+    if (alarm && ((!aheadIds.has(alarm.station) && !atAlarm) || reachedEnd)) { forgetAlarm(t.code, t.date); alarm = null; showBell(); }
     // Stops you can set an alarm for: on the map, still to come, not where it's standing, not its first stop.
     const canAlarm = (s: StopTime) => !!s.nodeId && s.kind !== 'origin' && !isHere(s);
     const row = (s: StopTime, cls: string, shown: string | null, sched: string | null) => {
@@ -374,7 +383,7 @@ export function createPanel(d: PanelDeps) {
       const lit = cls.includes('here');
       const isAlarm = !!alarm && s.nodeId === alarm.station && !cls.includes('behind');
       const pick = picking && !cls.includes('behind') && canAlarm(s);
-      const attrs = pick ? ` data-alarm-stop="${esc(s.nodeId!)}" role="button" tabindex="0" aria-label="Alarm for ${esc(shortName(s.name))}"` : '';
+      const attrs = pick ? ` data-alarm-stop="${esc(s.nodeId!)}" role="button" tabindex="0" aria-label="Alert for ${esc(shortName(s.name))}"` : '';
       return `<li class="s-row ${cls}${isAlarm ? ' alarmed' : ''}${pick ? ' pickable' : ''}"${attrs}><span class="s-rail">${stationIcon({ pill, lit })}</span>`
         + `<span class="s-name">${esc(shortName(s.name))}${isAlarm ? `<span class="s-bell" aria-label="alarm set">${BELL_ICON}</span>` : ''}</span>`
         + `<span class="s-time">${timeCell(shown, sched)}</span></li>`;
@@ -399,8 +408,8 @@ export function createPanel(d: PanelDeps) {
     const choices = ahead.filter(canAlarm);
     const pickBar = picking
       ? `<div class="s-pick">
-          <label class="s-pick-field"><span>${BELL_ICON}<span class="vh">Alarm for</span></span>
-            <select data-alarm-select aria-label="Alarm for which stop">
+          <label class="s-pick-field"><span>${BELL_ICON}<span class="vh">Alert for</span></span>
+            <select data-alarm-select aria-label="Alert for which stop">
               ${alarm ? '' : '<option value="" selected disabled>Choose a stop…</option>'}
               ${choices.map((s) => `<option value="${esc(s.nodeId!)}"${alarm?.station === s.nodeId ? ' selected' : ''}>${esc(shortName(s.name))}</option>`).join('')}
             </select></label>
@@ -412,8 +421,9 @@ export function createPanel(d: PanelDeps) {
     const alarmDue = alarmStop ? alarmStop.expectedArrival ?? alarmStop.scheduledArrival ?? alarmStop.expectedDeparture ?? alarmStop.scheduledDeparture : null;
     const alarmBar = !picking && alarm
       ? `<div class="s-alarm"><span class="s-alarm-icon">${BELL_ICON}</span>
-          <p>Alarm for <b>${esc(alarm.stationName)}</b>${alarmDue ? `<span class="s-alarm-when">due ${clock(alarmDue)} · ${esc(relative(alarmDue))}</span>` : ''}</p>
-          <button data-alarm-act="change">Change</button></div>`
+          <p>Alert for <b>${esc(alarm.stationName)}</b>${alarmDue ? `<span class="s-alarm-when">due ${clock(alarmDue)}</span>` : ''}</p>
+          <button data-alarm-act="change">Change</button>
+          <button class="s-alarm-x" data-alarm-act="remove" aria-label="Remove alert">✕</button></div>`
       : '';
     list.classList.toggle('picking', picking);
     list.innerHTML = `${pickBar}${alarmBar}${note ? `<p class="s-note">${esc(note)}</p>` : ''}<ol class="strip">${parts.join('')}</ol>`;

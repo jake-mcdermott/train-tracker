@@ -109,7 +109,8 @@ export class Pusher {
           Urgency: 'high',
           ...(topic ? { Topic: topic.replace(/[^\w-]/g, '').slice(0, 32) } : {}),
         },
-        body: encrypt(Buffer.from(JSON.stringify(message)), sub),
+        // A plain Uint8Array copy: newer @types/node won't take a Buffer as a fetch body.
+        body: new Uint8Array(encrypt(Buffer.from(JSON.stringify(message)), sub)),
         signal: AbortSignal.timeout(10_000),
       });
       // 404/410: the browser unsubscribed (or the app was uninstalled).

@@ -1,9 +1,9 @@
-# Podman Quadlet: runs Live Dublin Trains as a locked-down container that starts
+# Podman Quadlet: runs Jake Trains as a locked-down container that starts
 # with your login and restarts if it stops. Install with:
 #   mkdir -p ~/.config/containers/systemd && cp deploy/trains.container ~/.config/containers/systemd/
 #   systemctl --user daemon-reload && systemctl --user start trains
 [Unit]
-Description=Live Dublin Trains
+Description=Jake Trains
 After=network-online.target
 
 [Container]

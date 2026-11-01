@@ -4,6 +4,7 @@ import { createDecipheriv, createECDH, createPublicKey, hkdfSync, randomBytes, v
 import type { StopTime, Train } from '@tt/shared';
 import { encrypt, generateVapidKeys, Pusher, validSubscription, vapidHeader, type PushSubscriptionJson } from './push.ts';
 import { Alarms, liveUpdates, noticeFor, stageNow } from './alarms.ts';
+import { trainName } from '@tt/shared';
 
 /** What the browser does with a push message (RFC 8291 §3.4, written out separately from encrypt). */
 function browserDecrypt(body: Buffer, uaPrivate: ReturnType<typeof createECDH>, auth: Buffer): string {
@@ -111,15 +112,26 @@ test('alarm stages: countdown, due, arrived, left', () => {
   assert.equal(stageNow(s, far, 'TARA', T0 + 20 * 60_000, [s, stop({ nodeId: 'PERSE', order: 6, actualArrival: iso(15) })]).index, 6);
 });
 
-test('alarm notices read naturally', () => {
+test('alarm notices: super short, the station and when first', () => {
   const s = stop({ nodeId: 'TARA', order: 5, expectedArrival: iso(12), expectedDeparture: iso(13) });
   const t = train({});
-  assert.deepEqual(noticeFor('10', s, t, 'Tara Street', 9.6), { stage: '10', title: 'Tara Street in 10 min', body: 'Left Connolly · due 17:12 · 3 min late\nThe 16:40 to Greystones' });
-  assert.equal(noticeFor('due', s, t, 'Tara Street', 0.5).title, 'Due at Tara Street now');
-  assert.equal(noticeFor('arrived', s, t, 'Tara Street', null).body, 'The 16:40 to Greystones, leaving 17:13 · 3 min late');
-  assert.equal(noticeFor('left', s, t, 'Tara Street', null).title, 'Left Tara Street');
+  const n = (stage: Parameters<typeof noticeFor>[0], st = s, tr: Train = t, mins: number | null = null) => {
+    const x = noticeFor(stage, st, tr, st === s ? 'Tara Street' : 'Greystones', mins);
+    return [x.title, x.body];
+  };
+  assert.deepEqual(n('10', s, t, 9.6), ['Tara Street in 10 min', '3 min late']);
+  assert.deepEqual(n('5', s, train({ lateMins: 0 }), 4.2), ['Tara Street in 4 min', 'On time']);
+  assert.deepEqual(n('due'), ['Due at Tara Street', '3 min late']);
+  assert.deepEqual(n('arrived'), ['At Tara Street', 'Leaves 17:13']);
+  assert.deepEqual(n('left'), ['Left Tara Street', '']);
   const end = stop({ nodeId: 'GSTNS', order: 9, kind: 'destination', expectedArrival: iso(50) });
-  assert.equal(noticeFor('arrived', end, t, 'Greystones', null).title, 'Arrived at Greystones');
+  assert.deepEqual(n('arrived', end), ['Arrived at Greystones', '']);
+});
+
+test('train names, for the app: like a platform announcement', () => {
+  assert.equal(trainName(train({ service: 'commuter', originTime: '14:25', destination: 'Bray' })), 'The 14:25 Commuter to Bray');
+  assert.equal(trainName(train({ service: 'intercity', destination: 'Belfast Lanyon Place' })), 'The 16:40 Enterprise to Belfast Lanyon Place');
+  assert.equal(trainName(train({ originTime: null, destination: 'Dublin Connolly' })), 'DART to Connolly');
 });
 
 test('alarms: one notification per stage, skipping ones already passed, then done', async () => {
@@ -187,15 +199,15 @@ test('alarms: the notification updates quietly as the train moves on (not on iPh
   await alarms.add(fakeBrowser().sub, 'E101', '23 Oct 2026', 'TARA', 'Tara Street', T0);
   await new Promise((r) => setTimeout(r, 0));
   assert.deepEqual(sent.map((m) => [m.stage, m.quiet, m.title]), [['live', true, 'Tara Street in 40 min']]);
-  assert.match(sent[0]!.body, /^Left Howth · due 17:40 · 3 min late\nThe 16:40 to Greystones$/);
+  assert.equal(sent[0]!.body, '3 min late');
   await alarms.tick(T0 + 60_000); // nothing new
   tr = train({ activity: { kind: 'arrived', at: 'Sutton', next: 'Bayside' }, position: { fromId: 'SUTTN', toId: 'SUTTN', path: ['SUTTN'], moving: false, since: iso(3) } } as Partial<Train>);
   await alarms.tick(T0 + 3 * 60_000);
   tr = train({ activity: { kind: 'departed', from: 'Sutton', next: 'Bayside' }, position: { fromId: 'SUTTN', toId: 'BYSDE', path: [], moving: true, since: iso(4) } } as Partial<Train>);
   await alarms.tick(T0 + 4 * 60_000);
-  assert.deepEqual(sent.slice(1).map((m) => [m.quiet, m.title, m.body.split('\n')[0]]), [
-    [true, 'Tara Street in 37 min', 'At Sutton · due 17:40 · 3 min late'],
-    [true, 'Tara Street in 36 min', 'Left Sutton · due 17:40 · 3 min late'],
+  assert.deepEqual(sent.slice(1).map((m) => [m.quiet, m.title, m.body]), [
+    [true, 'Tara Street in 37 min', '3 min late'],
+    [true, 'Tara Street in 36 min', '3 min late'],
   ]);
   // A stage still buzzes.
   await alarms.tick(T0 + 21 * 60_000);

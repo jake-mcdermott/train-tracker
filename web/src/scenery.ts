@@ -181,24 +181,36 @@ function label(g: SVGGElement, x: number, y: number, text: string, cls: string, 
 }
 
 /**
- * Map furniture, drawn over land and sea: a small title block in the empty
- * north-west corner (with the line colours as a key strip) and a compass rose
- * out in the Irish Sea.
+ * Map furniture, drawn over land and sea: the title, centred along the top
+ * of the map, with the line colours as a key strip.
  */
-const TITLE_AT = { x: FRAME.minX + 1.5, y: FRAME.minY + 1.8 };
-const COMPASS_AT = { x: FRAME.maxX - 2.4, y: FRAME.minY + 2.8 };
+// Centred in the open space between the Sligo line and the Northern line's names.
+const TITLE_AT = { x: -10.5, y: FRAME.minY + 1.8 };
 
-export function renderFurniture(svg: SVGSVGElement, before: Element, _lineColours: string[]) {
+export function renderFurniture(svg: SVGSVGElement, before: Element, lineColours: string[]) {
   const g = el('g', { class: 'furniture', 'aria-hidden': 'true' });
   svg.insertBefore(g, before);
 
+  // The title, as a printed map has it: the name in the jake.ie header's style (Jake McDermott / trains), and a strip of the line
+  // colours ruled under it.
   const tb = el('g', { class: 'title-block', transform: `translate(${px(TITLE_AT.x)} ${px(TITLE_AT.y)}) scale(2.5)` }, g);
-  // Just the name, as a printed map has it (no colour strip or tagline).
-  el('text', { class: 'tb-title', x: -2, y: 40 }, tb).textContent = 'Live Dublin Trains';
+  const title = el('text', { class: 'tb-title', x: 0, y: 40, 'text-anchor': 'middle' }, tb);
+  el('tspan', { class: 'tb-home' }, title).textContent = 'Jake McDermott';
+  el('tspan', { class: 'tb-sep', dx: 7 }, title).textContent = '/';
+  el('tspan', { class: 'tb-here', dx: 7 }, title).textContent = 'trains';
+  const strip = el('g', { class: 'tb-strip' }, tb);
+  const colours = lineColours.length ? lineColours : ['#888'];
+  const bars = colours.map((c) => el('rect', { y: 50, height: 3.2, rx: 1.6, fill: c }, strip));
 
-  const c = el('g', { class: 'compass', transform: `translate(${px(COMPASS_AT.x)} ${px(COMPASS_AT.y)})` }, g);
-  el('circle', { class: 'c-ring', r: 22, fill: '#fff', stroke: '#dcd9cf' }, c);
-  el('path', { class: 'c-north', d: 'M0 -16 L6 0 L-6 0 Z', fill: '#16181d' }, c);
-  el('path', { class: 'c-south', d: 'M0 16 L6 0 L-6 0 Z', fill: '#a3a7ae' }, c);
-  el('text', { y: -28, 'text-anchor': 'middle' }, c).textContent = 'N';
+  // Fit the colour strip to the title once the fonts are in.
+  const fit = () => {
+    let tw: number;
+    try { tw = (title as SVGTextElement).getBBox().width; } catch { return; }
+    if (!tw) return;
+    const gap = 3, w = (tw - gap * (bars.length - 1)) / bars.length;
+    bars.forEach((b, i) => { b.setAttribute('x', String(-tw / 2 + i * (w + gap))); b.setAttribute('width', String(w)); });
+  };
+  fit();
+  void document.fonts?.ready.then(fit);
+
 }

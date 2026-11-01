@@ -118,19 +118,25 @@ body {
 /* You've an alarm on a train: a small pill under the header. Tap to open the train. */
 .follow-banner {
   position: fixed; z-index: 3; top: calc(var(--bar-h) + 10px); left: 50%; transform: translateX(-50%);
-  display: flex; align-items: center; gap: 7px; max-width: calc(100vw - 32px);
-  padding: 6px 12px 6px 9px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--bell) 45%, transparent);
-  background: color-mix(in srgb, var(--bell) 14%, var(--bg)); color: var(--ink);
-  font: inherit; font-size: 13.5px; white-space: nowrap; cursor: pointer;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 0.12);
+  display: flex; align-items: stretch; max-width: calc(100vw - 32px);
+  background: var(--sign-bg); color: var(--sign-ink); border-radius: 4px; overflow: hidden;
+  border-left: 5px solid var(--c, var(--sign-muted));
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.25);
+  font-family: var(--font-map);
 }
 .follow-banner[hidden] { display: none; }
-.follow-banner svg { flex: none; width: 16px; height: 16px; color: var(--bell); fill: currentColor; }
-.follow-banner > span { overflow: hidden; text-overflow: ellipsis; }
+.follow-banner button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
+.follow-banner .fb-open { display: flex; align-items: center; gap: 8px; min-width: 0; padding: 7px 10px 7px 9px; font-size: 14px; white-space: nowrap; }
+.follow-banner .glyph-train { flex: none; width: 18px; height: 18px; }
+.follow-banner .glyph-train path { fill: var(--sign-ink); stroke: none; }
+.follow-banner .fb-text { display: flex; align-items: baseline; gap: 8px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .follow-banner b { font-weight: 700; }
-.follow-banner .fb-more { flex: none; font-size: 12px; font-weight: 700; color: var(--muted); }
-.follow-banner:hover { background: color-mix(in srgb, var(--bell) 22%, var(--bg)); }
-.follow-banner:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.follow-banner .fb-when { color: var(--sign-muted); font-weight: 500; overflow: hidden; text-overflow: ellipsis; }
+.follow-banner .fb-more { flex: none; font-size: 12px; font-weight: 700; color: var(--sign-muted); }
+.follow-banner .fb-x { flex: none; padding: 0 12px; font-size: 13px; color: var(--sign-muted); border-left: 1px solid rgb(255 255 255 / 0.14); }
+.follow-banner button:hover { background: rgb(255 255 255 / 0.08); }
+.follow-banner .fb-x:hover { color: var(--sign-ink); }
+.follow-banner button:focus-visible { outline: 2px solid var(--sign-ink); outline-offset: -2px; }
 .status.error ~ .follow-banner { top: calc(var(--bar-h) + 40px); }
 .status.error { display: flex; }
 .status b { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -158,7 +164,13 @@ body {
 .loader[hidden] { display: none; }
 .loader-ring { animation: spin 1.1s cubic-bezier(0.5, 0.15, 0.5, 0.85) infinite; transform-origin: 0 0; }
 .loader-ring circle { fill: none; stroke-width: 4.5; stroke-linecap: round; }
-.loader-title { margin: 0 0 6px; font-size: 34px; font-weight: 700; letter-spacing: -0.025em; color: var(--ink); }
+.loader-title {
+  margin: 0 0 10px; display: flex; justify-content: center; gap: 0.3em; white-space: nowrap;
+  font-family: 'Bungee', system-ui, sans-serif; font-weight: 400; font-size: clamp(20px, 6vw, 30px); letter-spacing: -0.01em; line-height: 1;
+}
+.loader-title .lt-home { color: var(--crumb-home); }
+.loader-title .lt-sep { color: var(--crumb-slash); opacity: 0.7; }
+.loader-title .lt-here { color: var(--crumb-here); }
 .loader-text { margin: 0; font-size: 14px; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   .loader-ring { animation-duration: 3s; }
@@ -489,6 +501,7 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .strip .s-train { min-height: 42px; }
 /* The bell on a station's map marker. */
 .alarm-bell { pointer-events: none; }
+.alarm-bell[hidden] { display: none; } /* SVG ignores the hidden attribute without this */
 .alarm-bell path { fill: var(--bell-ink); stroke: var(--bell-ink); stroke-width: 1.6; stroke-linejoin: round; stroke-linecap: round; }
 /* Alarms: the chosen stop carries a bell; while choosing, the stops ahead are tappable. */
 .s-name .s-bell { display: inline-grid; vertical-align: -3px; margin-left: 6px; color: var(--bell); }
@@ -514,6 +527,7 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .s-alarm-icon svg { width: 20px; height: 20px; fill: currentColor; }
 .s-alarm p { flex: 1; margin: 0; font-size: 14px; min-width: 0; }
 .s-alarm-when { display: block; font-size: 12.5px; color: var(--muted); }
+.s-alarm .s-alarm-x { padding: 6px 10px; color: var(--muted); }
 .s-alarm button { font: inherit; font-size: 13.5px; font-weight: 600; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--rule-soft); background: var(--bg); color: var(--ink); cursor: pointer; }
 .s-pick button { font: inherit; font-size: 13.5px; font-weight: 600; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--rule-soft); background: var(--bg); color: var(--ink); cursor: pointer; }
 .strip li.pickable { cursor: pointer; border-radius: 8px; margin: 0 -8px; padding: 0 8px; }
@@ -651,13 +665,12 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .b-rows + .b-span, .b-rows + .b-empty { margin-top: 18px; }
 .b-row.here .b-due { color: var(--ink); font-weight: 600; }
 
-/* ── Map furniture: title block, compass, Bull Island, Poolbeg ── */
-.title-block .tb-title { fill: var(--ink); font-family: var(--font-map); font-size: 36px; font-weight: 700; letter-spacing: -0.02em; }
-.compass .c-ring { fill: var(--panel); stroke: var(--land-edge); stroke-width: 1.2; }
-.compass .c-north { fill: var(--ink); }
-.compass .c-south { fill: var(--behind-edge); }
-.compass text { fill: var(--ink); font-size: 13px; font-weight: 700; }
-.map.focus .title-block, .map.focus .compass, .map.focus .bay-features { opacity: 0.5; }
+/* ── Map furniture: title block, Bull Island, Poolbeg ── */
+.title-block .tb-title { font-family: 'Bungee', system-ui, sans-serif; font-size: 23px; font-weight: 400; letter-spacing: -0.01em; }
+.title-block .tb-home { fill: var(--crumb-home); }
+.title-block .tb-sep { fill: var(--crumb-slash); opacity: 0.7; }
+.title-block .tb-here { fill: var(--crumb-here); }
+.map.focus .title-block, .map.focus .bay-features { opacity: 0.5; }
 .bay-features .feature-label { fill: var(--sand-ink); font-size: 8.5px; font-style: italic; font-weight: 600; letter-spacing: 0.06em; }
 .bay-features .chimney { fill: var(--chimney); }
 .bay-features .band { fill: #ffffff; } /* red and white in both themes */
@@ -780,6 +793,19 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 /* ── "Going to…" on the station board (board.ts): a second station, direct trains only ── */
 .j-to { margin: 14px 0 0; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 14px; color: var(--sign-muted); }
 .j-to b { color: var(--sign-ink); font-weight: 700; }
+/* Train panel: "Alert me" and "Share" under the train's name (set: the bell fills, in the bell colour). */
+.t-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.t-alert, .t-share {
+  display: inline-flex; align-items: center; gap: 7px;
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; border-radius: 6px; min-height: 36px; padding: 0 14px 0 11px;
+  background: none; color: var(--sign-ink); border: 1.5px solid color-mix(in srgb, var(--sign-ink) 45%, transparent);
+}
+.t-alert svg, .t-share svg { width: 17px; height: 17px; fill: none; }
+.t-alert b { font-weight: 700; }
+.t-alert.on { border-color: #ffd43b; background: rgb(255 212 59 / 0.12); }
+.t-alert.on svg { color: #ffd43b; fill: currentColor; }
+.t-alert:hover, .t-share:hover { background: rgb(255 255 255 / 0.1); }
+.t-alert:focus-visible, .t-share:focus-visible { outline: 2px solid var(--sign-ink); outline-offset: 2px; }
 .j-go, .j-clear {
   font: inherit; font-size: 13.5px; font-weight: 600; cursor: pointer; border-radius: 4px; min-height: 34px; padding: 0 12px;
   background: none; color: var(--sign-ink); border: 1.5px solid color-mix(in srgb, var(--sign-ink) 45%, transparent);

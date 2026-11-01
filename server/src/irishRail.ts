@@ -64,6 +64,13 @@ export async function fetchTrainMovementsXml(code: string, date: string): Promis
   return getXml(`getTrainMovementsXML?${q}`);
 }
 
+/** Every station Irish Rail knows: its code, name and position. */
+export async function fetchAllStations(): Promise<{ code: string; name: string; lat: number; lon: number }[]> {
+  return parseRecords(await getXml('getAllStationsXML', 20_000), 'objStation').map((r) => ({
+    code: r.StationCode ?? '', name: r.StationDesc ?? '', lat: Number(r.StationLatitude), lon: Number(r.StationLongitude),
+  })).filter((s) => s.code);
+}
+
 /** Trains due at a station in the next `mins` minutes (5–90). */
 export async function fetchStationBoardXml(code: string, mins: number): Promise<string> {
   const q = new URLSearchParams({ StationCode: code, NumMins: String(Math.min(90, Math.max(5, mins))) });

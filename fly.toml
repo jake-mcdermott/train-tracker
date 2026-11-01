@@ -21,6 +21,15 @@ primary_region = 'lhr'
     method = 'GET'
     path = '/trains/api/health'
 
+# The arrival recorder's SQLite database. Create the volume once with:
+#   fly volumes create trains_data --region lhr --size 1
+[mounts]
+  source = 'trains_data'
+  destination = '/data'
+
+[env]
+  TT_DB = '/data/trains.db'
+
 [[vm]]
   size = 'shared-cpu-1x'
   memory = '512mb'

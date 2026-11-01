@@ -10,8 +10,9 @@ import type { JourneyResponse, MovementsResponse, Train, TrainsResponse } from '
 import { headsTowards, journeyFrom } from './journey.ts';
 import { buildGraph } from '@tt/shared';
 import { BoardCache, fixtureBoardXml } from './board.ts';
-import { fetchCurrentTrains, fetchStationBoardXml, fetchTrainMovementsXml, parseCurrentTrainsXml, type RawTrainPosition } from './irishRail.ts';
-import { applyCallingPattern, MovementsCache, rejectImpossiblePosition, retireLostTrain, timingFor } from './movements.ts';
+import { fetchAllStations, fetchCurrentTrains, fetchStationBoardXml, fetchTrainMovementsXml, parseCurrentTrainsXml, type RawTrainPosition } from './irishRail.ts';
+import { applyCallingPattern, MovementsCache, parseMovementsXml, rejectImpossiblePosition, retireLostTrain, timingFor } from './movements.ts';
+import type { Recorder } from './recorder.ts';
 import { hiddenReason, normaliseTrains, StateTracker, stations } from './trains.ts';
 import { PlaceBook } from './places.ts';
 import { GTFS_URL, Timetable } from './timetable.ts';
@@ -129,6 +130,25 @@ async function fetchZip(url: string) {
 void loadTimetable();
 
 /**
+ * Irish Rail's own station codes. The map's station ids are Irish Rail codes,
+ * but for stations added without one to hand, the real code is learned here
+ * (by name, else position) and used for boards and timetables.
+ */
+let stationCodes: { at: string; corrected: Record<string, string>; unmatched: string[] } | null = null;
+async function learnStationCodes() {
+  if (USE_FIXTURE) return;
+  try {
+    const r = stations.learnCodes(await fetchAllStations());
+    stationCodes = { at: new Date().toISOString(), ...r };
+    if (Object.keys(r.corrected).length || r.unmatched.length) app.log.warn(r, 'map station ids that are not Irish Rail codes');
+  } catch (err) {
+    app.log.warn({ err: (err as Error).message }, 'station list unavailable; retrying in 10 minutes');
+    setTimeout(learnStationCodes, 10 * 60_000).unref();
+  }
+}
+void learnStationCodes();
+
+/**
  * Train alarms (push notifications). The VAPID keys identify this server to
  * browsers' push services; set them once with `fly secrets set` (make a pair
  * with `npx tsx server/src/vapid-keys.ts`). Without them a fresh pair is made
@@ -144,6 +164,28 @@ const alarms = new Alarms(
   (code, date) => movements.get(code, date, 60_000),
   (code, date) => latest.trains.find((t) => t.code === code && t.date === date),
 );
+
+// The arrival recorder: every finished train's stop-by-stop times, to SQLite.
+// TT_DB sets the file (a Fly volume in production: /data/trains.db); off in
+// fixture mode unless TT_DB is given. If the file can't be opened, or this Node
+// has no built-in SQLite (it needs 22.5+), the map still runs, just without recording.
+const DB_PATH = process.env.TT_DB ?? (USE_FIXTURE ? null : process.env.NODE_ENV === 'production' ? '/data/trains.db' : 'data/trains.db');
+let recorder: Recorder | null = null;
+if (DB_PATH) {
+  try {
+    const { Recorder } = await import('./recorder.ts');
+    recorder = new Recorder(DB_PATH, {
+      fetchStops: async (code, trainDate) => {
+        const xml = await fetchTrainMovementsXml(code, trainDate);
+        return xml ? parseMovementsXml(xml, stations) : null;
+      },
+      log: app.log,
+    });
+    app.log.info({ path: DB_PATH }, 'recorder: recording finished trains');
+  } catch (err) {
+    app.log.warn({ err, path: DB_PATH }, 'recorder: off (database could not be opened)');
+  }
+}
 
 let latest: TrainsResponse = { fetchedAt: new Date(0).toISOString(), source: USE_FIXTURE ? 'fixture' : 'live', trains: [] };
 let lastError: string | null = null;
@@ -178,7 +220,7 @@ function needsMovements(t: Train): boolean {
 /**
  * One poller for everyone: the upstream API is polled on a fixed interval
  * regardless of how many browsers are open, and every client gets the same
- * snapshot. This is also where arrival recording will hook in.
+ * snapshot. Finished trains are handed to the recorder from here.
  */
 async function poll() {
   try {
@@ -187,6 +229,10 @@ async function poll() {
     const trains = normaliseTrains(raw, tracker, now, Date.parse(now) - (USE_FIXTURE ? fixtureShift : 0));
     attachTimings(trains, Date.now()); // timetable times are already shifted to look live in fixture mode
     latest = { fetchedAt: now, source: USE_FIXTURE ? 'fixture' : 'live', trains };
+    if (recorder) {
+      recorder.observe(trains, Date.now());
+      void recorder.drain().catch((err) => app.log.warn({ err }, 'recorder: drain failed'));
+    }
     version++;
     lastError = null;
 
@@ -225,6 +271,8 @@ app.get(`${BASE}/api/places`, async (_req, reply) => {
 app.get(`${BASE}/api/health`, async () => ({
   ok: lastError === null, lastError, fetchedAt: latest.fetchedAt, source: latest.source,
   alarms: alarms.size,
+  stationCodes,
+  recorder: recorder ? recorder.status() : null,
   timetable: { trips: timetable.size, loadedAt: timetable.loadedAt && new Date(timetable.loadedAt).toISOString(), validUntil: timetable.validUntil },
 }));
 
@@ -260,7 +308,7 @@ app.get<{ Params: { code: string } }>(`${BASE}/api/trains/:code/movements`, asyn
 app.get<{ Params: { code: string } }>(`${BASE}/api/stations/:code/board`, async (req, reply) => {
   const st = stations.byCode(req.params.code);
   if (!st) return reply.code(404).send({ error: 'unknown station' });
-  const board = await boards.get(st.id, st.apiName);
+  const board = await boards.get(stations.apiCode(st.id), st.apiName);
   if (!board) return reply.code(502).send({ error: 'station board unavailable' });
   reply.header('Cache-Control', 'no-store');
   return board;
@@ -284,7 +332,7 @@ app.get<{ Querystring: { from?: string; to?: string } }>(`${BASE}/api/journey`, 
   const key = `${from.id}|${to.id}`;
   const hit = journeys.get(key);
   if (hit && Date.now() - hit.at < JOURNEY_TTL_MS) return hit.body;
-  const board = await boards.get(from.id, from.apiName);
+  const board = await boards.get(stations.apiCode(from.id), from.apiName);
   if (!board) return reply.code(502).send({ error: 'station board unavailable' });
   const leaving = board.entries.filter((e) => e.kind !== 'timing' && e.kind !== 'destination').slice(0, MAX_CANDIDATES);
   // Timetables change rarely; reuse ones fetched in the last few minutes.
@@ -330,7 +378,7 @@ app.post<{ Body: { subscription?: unknown; train?: string; date?: string; statio
   bodyLimit: 4096,
 }, async (req, reply) => {
   const { subscription, train, date, station } = req.body ?? {};
-  if (!validSubscription(subscription)) return reply.code(400).send({ error: "This browser's notification details weren't accepted." });
+  if (!validSubscription(subscription)) return reply.code(400).send({ error: "This browser can't get lock-screen alerts." });
   const t = latest.trains.find((x) => x.code === train && x.date === date);
   if (!t) return reply.code(404).send({ error: "That train isn't running now." });
   const node = network.nodes[station ?? ''];

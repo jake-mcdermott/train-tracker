@@ -1,8 +1,8 @@
 {
   "id": "/trains",
-  "name": "Live Dublin Trains",
-  "short_name": "Trains",
-  "description": "Every DART, commuter and intercity train around Dublin, on one map.",
+  "name": "Jake McDermott / trains",
+  "short_name": "trains",
+  "description": "Every DART, commuter and intercity train around Dublin and out to Sligo, live on one map.",
   "start_url": "/trains",
   "scope": "/trains",
   "display": "standalone",

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# One-off setup for a fresh Hetzner Cloud server (Fedora image) to run Live
-# Dublin Trains. Run as root on the server:
+# One-off setup for a fresh Hetzner Cloud server (Fedora image) to run Jake
+# Trains. Run as root on the server:
 #   ssh root@SERVER_IP 'bash -s' < deploy/setup-server.sh
 # It installs Podman and Tailscale, turns on automatic security updates, and
 # creates an unprivileged "trains" user that the app runs as.

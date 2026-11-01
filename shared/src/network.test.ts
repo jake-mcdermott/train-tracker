@@ -45,8 +45,8 @@ test('station names from PublicMessage text resolve', () => {
 
 test('off-map places resolve to the gateway they enter the map by', () => {
   const idx = buildStationIndex(network);
-  assert.equal(idx.place('Sligo'), 'CKOSH');
-  assert.equal(idx.place('Boyle'), 'CKOSH');
+  assert.equal(idx.place('Sligo'), 'SLIGO');
+  assert.equal(idx.place('Boyle'), 'BOYLE');
   assert.equal(idx.byName('Carrick on Shannon')?.id, 'CKOSH');
   assert.equal(idx.byName('Carrick-on-Shannon')?.id, 'CKOSH');
   assert.equal(idx.byName('Dromod')?.id, 'DRMOD');
@@ -73,4 +73,20 @@ test('trains never turn through a right angle (metro-map style: 45° steps only)
     if (allowed.has(`${line.id}|${path[i]}`)) continue;
     assert.ok(turn < 50, `${line.id} turns ${turn.toFixed(0)}° at ${path[i]}`);
   }
+});
+
+test('station codes are learned from Irish Rail by name, else by position', () => {
+  const idx = buildStationIndex(network);
+  const r = idx.learnCodes([
+    { code: 'CNLLY', name: 'Dublin Connolly', lat: 53.3531, lon: -6.24591 },
+    { code: 'TARAS', name: 'Tara Street', lat: 53.347, lon: -6.25425 }, // our id is TARA
+    { code: 'DKLND', name: 'Docklands Station', lat: 53.3509, lon: -6.23929 }, // matched by name
+    { code: 'XGCDK', name: 'Grand Canal', lat: 53.3397, lon: -6.23773 }, // different name, same place
+  ]);
+  assert.equal(r.corrected.TARA, 'TARAS');
+  assert.equal(r.corrected.GCDK, 'XGCDK');
+  assert.equal(idx.apiCode('TARA'), 'TARAS');
+  assert.equal(idx.apiCode('CNLLY'), 'CNLLY');
+  assert.equal(idx.byCode('TARAS')?.id, 'TARA');
+  assert.ok(r.unmatched.includes('HOWTH'));
 });

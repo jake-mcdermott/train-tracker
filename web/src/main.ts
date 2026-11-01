@@ -1,6 +1,6 @@
 import './fonts/fonts.css'; // self-hosted (npm run fonts)
 import './style.css';
-import { network, stretchY } from '@tt/shared';
+import { network, stretchY, trainName } from '@tt/shared';
 import type { StopTime, Train, TrainsResponse } from '@tt/shared';
 import { clock, esc, shortName } from './format.ts';
 import { lastEvent, trainKind, trainTitle } from './describe.ts';
@@ -17,8 +17,9 @@ import { handleBack, readShare, setShareParam, toast } from './share.ts';
 import { openIntro } from './intro.ts';
 import { finishedMsAgo, forgetTrains, pickLine, stationOf, trainPoint, type TrainPoint } from './trainPosition.ts';
 import { api, BASE } from './base.ts';
-import { activeAlarms, alarmedStations, onAlarmsChange } from './alarm.ts';
-import { BELL_ICON, BELL_PATH, INDICATOR_ARROW, INDICATOR_SCALE, LEGEND_TRAINS, STATION_TRAINS, STOPPED_SHAPE, stationIcon, TRAIN_SHAPE, TRAINS_ON_STATIONS } from './glyphs.ts';
+import { activeAlarms, alarmedStations, clearAlarm, onAlarmsChange } from './alarm.ts';
+import { checkAlarms } from './localAlarm.ts';
+import { BELL_PATH, INDICATOR_ARROW, INDICATOR_SCALE, LEGEND_TRAINS, STATION_TRAINS, stationIcon, STOPPED_SHAPE, TRAIN_SHAPE, trainIcon, TRAINS_ON_STATIONS } from './glyphs.ts';
 
 /** How often to check for new positions. Cheap: an unchanged snapshot comes back as an empty 304. */
 const POLL_MS = 5_000;
@@ -82,7 +83,7 @@ const KEY_W = 15; // grid units
   key.className = 'map-key';
   key.innerHTML = `
     <h2 class="key-title">About this map</h2>
-    <p class="key-blurb">A live map of every train around Dublin, from Irish Rail's <a href="https://api.irishrail.ie/realtime/" target="_blank" rel="noopener">public data</a>. Positions refresh every 15 seconds. Between stations they're estimated from the timetable, so treat them as a close guide.</p>
+    <p class="key-blurb">A live map of every train around Dublin and out to Sligo, from Irish Rail's <a href="https://api.irishrail.ie/realtime/" target="_blank" rel="noopener">public data</a>. Positions refresh every 15 seconds. Between stations they're estimated from the timetable, so treat them as a close guide.</p>
     <p class="key-blurb">Tap a train to follow it, or a station to see what's leaving next.</p>
     <h3>Lines</h3>
     <ul class="key-lines">${network.lines.map((l) => `<li><span class="swatch" style="background:${l.colour}"></span>${l.name}</li>`).join('')}${SHOW_METRO ? `<li><span class="swatch planned" style="--c:${METRO_COLOUR}"></span>${METRO_NAME}</li>` : ''}</ul>
@@ -94,8 +95,8 @@ const KEY_W = 15; // grid units
   const place = () => {
     const h = key.offsetHeight;
     if (!h) return;
-    fo.setAttribute('y', String((FRAME.maxY - 1.5) * UNIT - h));
     fo.setAttribute('height', String(h));
+    fo.setAttribute('y', String((FRAME.maxY - 1.5) * UNIT - h));
   };
   requestAnimationFrame(place);
   void document.fonts?.ready.then(place);
@@ -196,6 +197,7 @@ async function poll() {
     updateStatus();
     panel.refresh();
     stationBoard.refresh(); // who's at the platform may have changed
+    void checkAlarms(trainOfSnapshot); // tidy finished alerts; alert for ones this page watches itself (no push)
     for (const code of timetables.keys()) if (!lineFor.has(code)) timetables.delete(code);
     if (panel.selected) updateFocus(panel.selected);
     if (!snapshot.trains.length && snapshot.fetchedAt.startsWith('1970')) throw new Error('waiting for first update');
@@ -234,6 +236,8 @@ function updateStatus() {
   statusEl.classList.remove('error');
   statusEl.textContent = '';
 }
+
+const trainOfSnapshot = (code: string, date: string) => snapshot?.trains.find((t) => t.code === code && t.date === date);
 
 /** Next departure time, for ordering trains waiting in the same station. */
 const departs = (t: Train) => {
@@ -365,9 +369,17 @@ const MINI_GAP = 1.3;
 const PILL_H = 15; // was 12
 const CIRCLE_R = [8.5, 8.5, 10, 11.8]; // by how many mini trains it holds
 // ── "Following" banner: the train you've set an alarm on, while its panel isn't open ──
-const followBanner = document.getElementById('follow-banner') as HTMLButtonElement;
+const followBanner = document.getElementById('follow-banner')!;
+const followOpen = followBanner.querySelector<HTMLButtonElement>('.fb-open')!;
 let followCode: string | null = null;
-followBanner.addEventListener('click', () => { if (followCode) { panel.open(followCode); flyToTrain(followCode); } });
+let followDate: string | null = null;
+followOpen.addEventListener('click', () => { if (followCode) { panel.open(followCode); flyToTrain(followCode); } });
+followBanner.querySelector('.fb-x')!.addEventListener('click', () => {
+  if (!followCode || !followDate) return;
+  const name = activeAlarms(() => true).find((x) => x.code === followCode)?.stationName;
+  void clearAlarm(followCode, followDate);
+  toast(name ? `Alert removed: ${name}` : 'Alert removed');
+});
 function renderFollowBanner(now: number) {
   const running = (c: string, dt: string) => !!snapshot?.trains.some((t) => t.code === c && t.date === dt && visible(t));
   const all = activeAlarms(running);
@@ -381,13 +393,18 @@ function renderFollowBanner(now: number) {
   const next = t.position?.moving && t.position.toId === a.station ? t.timing?.nextExpectedArrival ?? t.timing?.nextScheduledArrival : null;
   const mins = next ? Math.max(0, Math.round((Date.parse(next) - now) / 60_000)) : null;
   const at = stationOf(network, t, now) === a.station;
-  const when = at ? 'there now' : mins != null ? (mins === 0 ? 'due now' : `in ${mins} min`) : `the ${t.originTime ?? ''} to ${shortName(t.destination ?? '')}`.replace('the  to', 'train to');
-  const more = all.length > 1 ? ` <span class="fb-more">+${all.length - 1}</span>` : '';
-  const html = `${BELL_ICON}<span><b>${esc(a.stationName)}</b> · ${esc(when)}</span>${more}`;
-  if (followBanner.innerHTML !== html) followBanner.innerHTML = html;
-  followBanner.setAttribute('aria-label', `Alarm for ${a.stationName}: ${when}. Show the train.`);
+  const named = trainName(t);
+  const when = at ? 'there now' : mins != null ? (mins === 0 ? 'due now' : `in ${mins} min`) : named.replace(/^The /, '');
+  const more = all.length > 1 ? `<span class="fb-more">+${all.length - 1}</span>` : '';
+  // Like a station sign: the train's line colour down the side, the map's train, the station, when.
+  const colour = network.lines.find((l) => l.id === lineFor.get(t.code))?.colour ?? 'var(--sign-muted)';
+  followBanner.style.setProperty('--c', colour);
+  const html = `${trainIcon(0)}<span class="fb-text"><b>${esc(a.stationName)}</b><span class="fb-when">${esc(when)}</span></span>${more}`;
+  if (followOpen.innerHTML !== html) followOpen.innerHTML = html;
+  followOpen.setAttribute('aria-label', `Alert for ${a.stationName}: ${when}. Show the train.`);
   followBanner.hidden = false;
   followCode = a.code;
+  followDate = a.date;
 }
 
 /**
@@ -886,4 +903,5 @@ void poll().then(frame);
 setInterval(() => { if (!document.hidden) void poll(); }, POLL_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void poll().then(frame); });
 setInterval(frame, FRAME_MS);
+setInterval(() => void checkAlarms(trainOfSnapshot), 15_000);
 onAlarmsChange(frame); // the bell on the map shows straight away

@@ -33,6 +33,9 @@ function serviceFor(code: string): Train['service'] {
   }
 }
 
+/** A train reported further than this from every map station is off the map. */
+const OFF_MAP_KM = 15;
+
 function num(s: string): number | null {
   const n = Number(s);
   return Number.isFinite(n) && n !== 0 ? n : null;
@@ -57,6 +60,8 @@ export class StateTracker {
 
   rememberStation(trainKey: string, id: string) { this.lastStation.set(trainKey, id); }
   lastStationOf(trainKey: string) { return this.lastStation.get(trainKey); }
+  /** It has left the map: its last map station no longer says where it is. */
+  forgetStation(trainKey: string) { this.lastStation.delete(trainKey); }
   /** First time the feed put this train at an off-map place (a junction, a timing point). */
   notePassed(trainKey: string, place: string, now: string) {
     let m = this.passedPlaces.get(trainKey);
@@ -152,7 +157,10 @@ export function normaliseTrains(
     // Drumcondra and Connolly) and "Inchicore Advance Starter" (near Heuston).
     const carryOn = (unknownPlace: string, nextName: string) => {
       // A known place beyond the map's edge (Athy, Tullamore…): it has left the map.
-      if (stations.place(unknownPlace)) return;
+      if (stations.place(unknownPlace)) { tracker.forgetStation(key); return; }
+      // Irish Rail's own position for it is nowhere near the map (e.g. "Clonydonnin",
+      // a signal between Clara and Athlone): it has left the map too.
+      if (lat && lon && !stations.nearest(lat, lon, OFF_MAP_KM)) { tracker.forgetStation(key); return; }
       const last = tracker.lastStationOf(key);
       const next = towards(nextName, last);
       // Only between two mapped stations. Heading somewhere off the map (e.g.

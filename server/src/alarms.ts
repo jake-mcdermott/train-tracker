@@ -1,5 +1,7 @@
 import { randomBytes } from 'node:crypto';
-import type { StopTime, Train } from '@tt/shared';
+import { eventOf, liveNotice, noticeFor, stageNow, STAGES, type Notice, type StopTime, type Train } from '@tt/shared';
+
+export { eventOf, liveNotice, noticeFor, stageNow, STAGES } from '@tt/shared';
 import type { PushResult, PushSubscriptionJson } from './push.ts';
 
 /**
@@ -8,10 +10,6 @@ import type { PushResult, PushSubscriptionJson } from './push.ts';
  * it's due, when it arrives and when it leaves. Kept in memory: a deploy
  * clears them (they only last one journey anyway).
  */
-
-export const STAGES = ['20', '15', '10', '5', 'due', 'arrived', 'left'] as const;
-export type Stage = (typeof STAGES)[number];
-const MINUTES: Partial<Record<Stage, number>> = { '20': 20, '15': 15, '10': 10, '5': 5, due: 1 };
 
 export interface Alarm {
   id: string;
@@ -37,80 +35,6 @@ export interface Alarm {
  * the quiet ones would pile up: only the stages are sent.
  */
 export const liveUpdates = (endpoint: string) => !/\.push\.apple\.com\//.test(endpoint);
-
-/** What the train did last, in a few words. */
-export function eventOf(train: Train | undefined): string | null {
-  const a = train?.activity;
-  if (!a) return null;
-  if (a.kind === 'departed') return `Left ${a.from}`;
-  if (a.kind === 'arrived') return `At ${a.at}`;
-  if (a.kind === 'passed') return `Passed ${a.at}`;
-  if (a.kind === 'expected') return `Waiting at ${a.at}`;
-  return null;
-}
-
-export interface Notice { stage: Stage | 'live'; title: string; body: string }
-
-const dublinClock = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Dublin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
-const clock = (iso: string | null | undefined) => (iso ? dublinClock.format(new Date(iso)) : '');
-
-/** Where the train is in relation to the alarm's station right now. */
-export function stageNow(stop: StopTime, train: Train | undefined, stationId: string, nowMs: number, stops: StopTime[] = []):
-  { index: number; mins: number | null } {
-  const pos = train?.position;
-  const isEnd = stop.kind === 'destination';
-  // Left: Irish Rail says so, the train has just set off from here, or it has already reached a later stop.
-  const beyond = stops.some((s) => s.order > stop.order && (s.actualArrival || s.actualDeparture));
-  const left = !isEnd && (!!stop.actualDeparture || beyond || (!!pos?.moving && pos.fromId === stationId));
-  if (left) return { index: STAGES.indexOf('left'), mins: null };
-  const arrived = !!stop.actualArrival
-    || (!!pos && !pos.moving && pos.fromId === stationId && (train!.activity.kind === 'arrived' || train!.activity.kind === 'terminated'));
-  if (arrived) return { index: STAGES.indexOf('arrived'), mins: null };
-  const at = stop.expectedArrival ?? stop.scheduledArrival ?? stop.expectedDeparture ?? stop.scheduledDeparture;
-  if (!at) return { index: -1, mins: null };
-  const mins = (Date.parse(at) - nowMs) / 60_000;
-  // The furthest-along countdown stage it has reached (5 beats 10 beats 15…).
-  let index = -1;
-  STAGES.forEach((s, i) => { const m = MINUTES[s]; if (m != null && mins <= m) index = i; });
-  return { index, mins };
-}
-
-/** The words of one notification. */
-export function noticeFor(stage: Stage, stop: StopTime, train: Train | undefined, stationName: string, mins: number | null): Notice {
-  const dest = train?.destination ?? '';
-  const what = train ? `The ${train.originTime ?? ''} to ${dest}`.replace('The  to', 'The train to') : 'Your train';
-  const late = train?.lateMins != null && train.lateMins > 1 ? ` · ${train.lateMins} min late` : '';
-  const at = stop.expectedArrival ?? stop.scheduledArrival ?? stop.expectedDeparture ?? stop.scheduledDeparture;
-  const dep = stop.expectedDeparture ?? stop.scheduledDeparture;
-  switch (stage) {
-    case 'due': return { stage, title: `Due at ${stationName} now`, body: `${what}${late}` };
-    case 'arrived': return {
-      stage,
-      title: stop.kind === 'destination' ? `Arrived at ${stationName}` : `At ${stationName} now`,
-      body: stop.kind === 'destination' ? `${what}. This is where it ends.` : `${what}${dep ? `, leaving ${clock(dep)}` : ''}${late}`,
-    };
-    case 'left': return { stage, title: `Left ${stationName}`, body: `${what}${late}` };
-    default: {
-      const m = Math.max(1, Math.round(mins ?? Number(stage)));
-      const ev = eventOf(train);
-      return { stage, title: `${stationName} in ${m} min`, body: `${ev ? `${ev} · ` : ''}due ${clock(at)}${late}\n${what}` };
-    }
-  }
-}
-
-/** The quiet in-between update: how far off it is now, and what it just did. */
-export function liveNotice(stop: StopTime, train: Train | undefined, stationName: string, mins: number | null): Notice {
-  const at = stop.expectedArrival ?? stop.scheduledArrival ?? stop.expectedDeparture ?? stop.scheduledDeparture;
-  const late = train?.lateMins != null && train.lateMins > 1 ? ` · ${train.lateMins} min late` : '';
-  const what = train ? `The ${train.originTime ?? ''} to ${train.destination ?? ''}`.replace('The  to', 'The train to') : 'Your train';
-  const ev = eventOf(train);
-  const m = mins == null ? null : Math.round(mins);
-  return {
-    stage: 'live',
-    title: m == null ? `Alarm: ${stationName}` : m >= 1 ? `${stationName} in ${m} min` : `Due at ${stationName} now`,
-    body: `${ev ? `${ev} · ` : ''}${at ? `due ${clock(at)}` : ''}${late}\n${what}`,
-  };
-}
 
 /** Alarms are dropped this long after being set, whatever happens. */
 const MAX_AGE_MS = 8 * 3600_000;
@@ -142,11 +66,11 @@ export class Alarms {
     const stop = stops?.find((s) => s.nodeId === stationId && s.kind !== 'timing' && s.kind !== 'origin');
     if (!stop) return { ok: false, error: "That train doesn't stop there." };
     const state = stageNow(stop, this.trainOf(code, date), stationId, nowMs, stops!);
-    if (state.index >= STAGES.indexOf('arrived')) return { ok: false, error: 'That train has already got there.' };
+    if (state.index >= STAGES.indexOf('arrived')) return { ok: false, error: "It's already passed that stop." };
     for (const a of this.alarms.values()) if (a.sub.endpoint === sub.endpoint && a.code === code && a.date === date) this.alarms.delete(a.id);
     const mine = [...this.alarms.values()].filter((a) => a.sub.endpoint === sub.endpoint);
     if (mine.length >= MAX_PER_DEVICE) this.alarms.delete(mine.sort((a, b) => a.created - b.created)[0]!.id);
-    if (this.alarms.size >= MAX_ALARMS) return { ok: false, error: 'Too many alarms right now. Try again later.' };
+    if (this.alarms.size >= MAX_ALARMS) return { ok: false, error: 'Too many alerts right now. Try again later.' };
     const train = this.trainOf(code, date);
     const alarm: Alarm = {
       id: randomBytes(12).toString('base64url'), sub, code, date, stationId, stationName, last: state.index, created: nowMs, seen: nowMs,

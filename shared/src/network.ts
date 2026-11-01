@@ -114,8 +114,8 @@ const nodeList: NetworkNode[] = [
   st('LXLSA', 'Leixlip (Louisa Bridge)', -21, -3, 's', 53.3704, -6.50598, { label: 'Leixlip\n(Louisa Bridge)' }),
   st('MYNTH', 'Maynooth', -23, -3, 'n', 53.378, -6.58993),
   st('KCOCK', 'Kilcock', -24.4, -3, 's', 53.4043, -6.67892),
-  // Beyond Kilcock the line turns north up the empty west of the map to Longford
-  // and Carrick (live coverage is good all the way): two 45° turns, not a right angle.
+  // Beyond Kilcock the line turns north up the empty west of the map to Longford and
+  // Sligo (live coverage is good all the way): two 45° turns, not a right angle.
   jn('J_KCK', 'Kilcock bend', -25.5, -3),
   jn('J_KCK2', 'Kilcock bend (north)', -26.25, -3.75),
   st('ENFLD', 'Enfield', -26.25, -5, 'w', 53.4155, -6.8336),
@@ -124,6 +124,12 @@ const nodeList: NetworkNode[] = [
   st('LFORD', 'Longford', -26.25, -12.5, 'w', 53.7245, -7.795),
   st('DRMOD', 'Dromod', -26.25, -15, 'w', 53.8577, -7.9175),
   st('CKOSH', 'Carrick on Shannon', -26.25, -17.5, 'w', 53.9369, -8.0928, { label: 'Carrick on\nShannon' }),
+  // On to Sligo. Codes for stations not yet seen in a live feed are confirmed
+  // against Irish Rail's station list when the server starts (learnCodes).
+  st('BOYLE', 'Boyle', -26.25, -20, 'w', 53.9675, -8.299),
+  st('BMOTE', 'Ballymote', -26.25, -22.5, 'w', 54.0895, -8.5197),
+  st('CLNEY', 'Collooney', -26.25, -25, 'w', 54.1874, -8.4931),
+  st('SLIGO', 'Sligo', -26.25, -27.5, 'w', 54.272, -8.4826),
   st('HAFLD', 'Hansfield', -18.75, -5.75, 'e', 53.3853, -6.44205),
   st('DBYNE', 'Dunboyne', -18.75, -7, 'e', 53.4175, -6.46483),
   st('M3WAY', 'M3 Parkway', -18.75, -8.25, 'e', 53.4349, -6.46898),
@@ -172,6 +178,7 @@ const COAST_SOUTH = [
 const MAYNOOTH_WEST = [
   'J_GLN', 'BBRDG', 'PELTN', 'ASHTN', 'PHNPK', 'CNOCK', 'CMINE', 'CLSLA', 'J_M3',
   'LXCON', 'LXLSA', 'MYNTH', 'KCOCK', 'J_KCK', 'J_KCK2', 'ENFLD', 'MLGAR', 'ETOWN', 'LFORD', 'DRMOD', 'CKOSH',
+  'BOYLE', 'BMOTE', 'CLNEY', 'SLIGO',
 ];
 const KILDARE_WEST = ['J_ISL', 'CHORC', 'CLDKN', 'KISHO', 'ADMTN', 'HZLCH', 'J_HZL', 'SALNS', 'NBRGE', 'KDARE', 'J_CHV', 'MONVN', 'PTRTN', 'J_PTG', 'PTLSE'];
 
@@ -204,7 +211,7 @@ const lines: Line[] = [
   },
   {
     id: 'western',
-    name: 'Maynooth & M3 Parkway',
+    name: 'Maynooth, M3 & Sligo',
     colour: '#862e9c',
     paths: [
       [...[...CITY_LOOP].reverse(), 'DCDRA', ...MAYNOOTH_WEST],
@@ -235,11 +242,6 @@ const gateways: Network['gateways'] = [
     node: 'DDALK', // Belfast line
     label: 'To Belfast',
     places: ['Newry', 'Portadown', 'Lurgan', 'Lisburn', 'Belfast', 'Belfast Grand Central', 'Belfast Lanyon Place'],
-  },
-  {
-    node: 'CKOSH', // Sligo line
-    label: 'To Boyle & Sligo',
-    places: ['Boyle', 'Ballymote', 'Collooney', 'Sligo'],
   },
   {
     node: 'PTLSE', // Cork, Limerick and Kerry
