@@ -59,6 +59,27 @@ export interface RecorderStatus {
   lastError: string | null;
 }
 
+export interface StatsRow { trains: number; onTimePct: number | null; avgLateMin: number | null; worstLateMin: number | null }
+export interface RecentJourney {
+  date: string; code: string; service: string; origin: string | null; destination: string | null;
+  originTime: string | null; outcome: string; trusted: number; lateMin: number | null;
+}
+export interface StatsSummary {
+  days: number;
+  since: string;
+  /** Journeys saved in the window. */
+  recorded: number;
+  /** Of those, the ones that count (trusted, with a real arrival at their last stop). */
+  counted: number;
+  excluded: number;
+  overall: StatsRow;
+  byService: (StatsRow & { service: string })[];
+  /** Routes with at least 3 trains, latest on average first. */
+  worstRoutes: (StatsRow & { origin: string; destination: string })[];
+  /** The 25 most recently saved trains, with lateness at their last stop. */
+  recent: RecentJourney[];
+}
+
 /** "26 Oct 2026" → "2026-10-26" (Irish Rail's TrainDate). */
 export function isoDate(trainDate: string): string | null {
   const m = /^(\d{1,2})\s+([A-Za-z]{3})\w*\s+(\d{4})$/.exec(trainDate.trim());
@@ -233,6 +254,41 @@ export class Recorder {
       waiting: this.due(nowMs).length,
       lastSaved: this.lastSaved,
       lastError: this.lastError,
+    };
+  }
+
+  /**
+   * Early stats over the last `days` days: punctuality at each train's final
+   * stop, by Irish Rail's own definition (on time = within 5 min for DART and
+   * commuter, 10 min for intercity). Only trusted journeys with a real arrival
+   * time count; the rest are reported as `excluded`.
+   */
+  summary(days = 60, nowMs = Date.now()): StatsSummary {
+    const since = new Date(nowMs - days * 86_400_000).toISOString().slice(0, 10);
+    const base = `FROM journeys j JOIN stops s ON s.date = j.date AND s.code = j.code AND s.kind = 'destination'
+      WHERE j.date >= ? AND j.trusted = 1 AND s.suspect = 0 AND s.arr_late IS NOT NULL`;
+    const limit = `(CASE WHEN j.service = 'intercity' THEN 600 ELSE 300 END)`;
+    const agg = `count(*) AS trains,
+      round(100.0 * sum(s.arr_late <= ${limit}) / count(*), 1) AS onTimePct,
+      round(avg(max(s.arr_late, 0)) / 60.0, 1) AS avgLateMin,
+      round(max(s.arr_late) / 60.0, 0) AS worstLateMin`;
+    const all = this.db.prepare(`SELECT count(*) AS n FROM journeys WHERE date >= ?`).get(since) as { n: number };
+    const overall = this.db.prepare(`SELECT ${agg} ${base}`).get(since) as unknown as StatsRow;
+    return {
+      days,
+      since,
+      recorded: Number(all.n),
+      counted: Number(overall.trains),
+      excluded: Number(all.n) - Number(overall.trains),
+      overall,
+      byService: this.db.prepare(`SELECT j.service AS service, ${agg} ${base} GROUP BY j.service ORDER BY trains DESC`).all(since) as unknown as (StatsRow & { service: string })[],
+      worstRoutes: this.db.prepare(`SELECT j.origin AS origin, j.destination AS destination, ${agg} ${base}
+        GROUP BY j.origin, j.destination HAVING count(*) >= 3 ORDER BY avgLateMin DESC LIMIT 10`).all(since) as unknown as (StatsRow & { origin: string; destination: string })[],
+      recent: this.db.prepare(`SELECT j.date AS date, j.code AS code, j.service AS service, j.origin AS origin, j.destination AS destination,
+          j.origin_time AS originTime, j.outcome AS outcome, j.trusted AS trusted,
+          CASE WHEN s.arr_late IS NULL THEN NULL ELSE round(s.arr_late / 60.0, 1) END AS lateMin
+        FROM journeys j LEFT JOIN stops s ON s.date = j.date AND s.code = j.code AND s.kind = 'destination'
+        ORDER BY j.recorded_at DESC LIMIT 25`).all() as unknown as RecentJourney[],
     };
   }
 

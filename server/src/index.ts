@@ -268,6 +268,20 @@ app.get(`${BASE}/api/places`, async (_req, reply) => {
   return { since: startedAt, places: places.list() };
 });
 
+// Early punctuality stats from the recorder: overall, by service, worst routes and
+// the latest trains saved. ?days=N (1-365, default 60). Cached for a minute.
+let statsCache: { key: number; at: number; body: unknown } | null = null;
+app.get(`${BASE}/api/stats`, async (req, reply) => {
+  if (!recorder) return reply.code(503).send({ error: 'The recorder is off.' });
+  const q = Number((req.query as { days?: string }).days ?? 60);
+  const days = Number.isFinite(q) ? Math.min(365, Math.max(1, Math.round(q))) : 60;
+  reply.header('Cache-Control', 'no-cache');
+  if (!statsCache || statsCache.key !== days || Date.now() - statsCache.at > 60_000) {
+    statsCache = { key: days, at: Date.now(), body: recorder.summary(days) };
+  }
+  return statsCache.body;
+});
+
 app.get(`${BASE}/api/health`, async () => ({
   ok: lastError === null, lastError, fetchedAt: latest.fetchedAt, source: latest.source,
   alarms: alarms.size,

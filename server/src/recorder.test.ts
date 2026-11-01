@@ -92,3 +92,27 @@ test('trains only ever "expected" are not followed, and missing movements are re
   assert.equal(fetched.length, 1);
   assert.match(rec.status(t0).lastError ?? '', /E998/);
 });
+
+test('the stats summary counts trusted trains at their last stop', async () => {
+  const { rec } = setup();
+  const now = Date.parse('2026-10-04T12:00:00Z');
+  const f = (code: string, service: Train['service'], issues: string[] = []) =>
+    ({ code, date: '2026-10-03', service, origin: 'Dublin Connolly', destination: 'Sligo', originTime: '09:05', issues: new Set(issues) });
+  const stops = (lateSecs: number) => [
+    { ...a902[0]!, kind: 'origin' as const },
+    { ...a902[a902.length - 1]!, kind: 'destination' as const, order: 99,
+      scheduledArrival: '2026-10-03T11:00:00.000Z', actualArrival: new Date(Date.parse('2026-10-03T11:00:00Z') + lateSecs * 1000).toISOString(), suspect: false },
+  ];
+  rec.save(f('A1', 'intercity'), stops(9 * 60), 'terminated', now); // 9 min: on time for an intercity
+  rec.save(f('A2', 'intercity'), stops(14 * 60), 'terminated', now); // 14 min: late
+  rec.save(f('A3', 'intercity'), stops(-60), 'terminated', now); // early: counts as 0 late
+  rec.save(f('A4', 'intercity', ['ahead-of-timetable']), stops(90 * 60), 'terminated', now); // untrusted: left out
+  const s = rec.summary(60, now);
+  assert.deepEqual([s.recorded, s.counted, s.excluded], [4, 3, 1]);
+  assert.equal(s.overall.onTimePct, 66.7);
+  assert.equal(s.overall.avgLateMin, 7.7);
+  assert.equal(s.overall.worstLateMin, 14);
+  assert.equal(s.byService[0]!.service, 'intercity');
+  assert.equal(s.worstRoutes[0]!.destination, 'Sligo');
+  assert.equal(s.recent.length, 4);
+});
