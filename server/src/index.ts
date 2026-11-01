@@ -13,6 +13,7 @@ import { BoardCache, fixtureBoardXml } from './board.ts';
 import { fetchAllStations, fetchCurrentTrains, fetchStationBoardXml, fetchTrainMovementsXml, parseCurrentTrainsXml, type RawTrainPosition } from './irishRail.ts';
 import { applyCallingPattern, MovementsCache, parseMovementsXml, rejectImpossiblePosition, retireLostTrain, timingFor } from './movements.ts';
 import type { Recorder } from './recorder.ts';
+import { TrainTrace } from './trace.ts';
 import { hiddenReason, normaliseTrains, StateTracker, stations } from './trains.ts';
 import { PlaceBook } from './places.ts';
 import { GTFS_URL, Timetable } from './timetable.ts';
@@ -187,6 +188,9 @@ if (DB_PATH) {
   }
 }
 
+// What the server made of each train over the last 2 hours (/trains/api/trace/:code).
+const trace = new TrainTrace();
+
 let latest: TrainsResponse = { fetchedAt: new Date(0).toISOString(), source: USE_FIXTURE ? 'fixture' : 'live', trains: [] };
 let lastError: string | null = null;
 
@@ -228,6 +232,7 @@ async function poll() {
     const now = new Date().toISOString();
     const trains = normaliseTrains(raw, tracker, now, Date.parse(now) - (USE_FIXTURE ? fixtureShift : 0));
     attachTimings(trains, Date.now()); // timetable times are already shifted to look live in fixture mode
+    trace.record(trains, Date.now(), 'poll');
     latest = { fetchedAt: now, source: USE_FIXTURE ? 'fixture' : 'live', trains };
     if (recorder) {
       recorder.observe(trains, Date.now());
@@ -241,7 +246,7 @@ async function poll() {
     const due = trains.filter(needsMovements);
     if (due.length) {
       // Don't hold the snapshot back; fill in timings as movements arrive.
-      void movements.refresh(due).then(() => { attachTimings(latest.trains, Date.now()); version++; }).catch((err) => app.log.warn({ err }, 'movements refresh failed'));
+      void movements.refresh(due).then(() => { attachTimings(latest.trains, Date.now()); trace.record(latest.trains, Date.now(), 'movements'); version++; }).catch((err) => app.log.warn({ err }, 'movements refresh failed'));
     }
   } catch (err) {
     lastError = (err as Error).message;
@@ -266,6 +271,16 @@ app.get(`${BASE}/api/hidden`, async (_req, reply) => {
 app.get(`${BASE}/api/places`, async (_req, reply) => {
   reply.header('Cache-Control', 'no-cache');
   return { since: startedAt, places: places.list() };
+});
+
+// Diagnostics: every change in what the server made of one train over the last
+// 2 hours (Irish Rail's message, the parsed activity, the map position or none,
+// warnings, timing). For "why did this train vanish / jump?".
+app.get(`${BASE}/api/trace/:code`, async (req, reply) => {
+  reply.header('Cache-Control', 'no-cache');
+  const code = String((req.params as { code: string }).code).slice(0, 12);
+  const entries = trace.get(code);
+  return entries.length ? { code: code.toUpperCase(), entries } : { code: code.toUpperCase(), entries, known: trace.codes() };
 });
 
 // Early punctuality stats from the recorder: overall, by service, worst routes and
