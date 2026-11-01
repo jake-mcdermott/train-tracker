@@ -224,7 +224,6 @@ svg.map.flying, svg.map.gesturing { transform-origin: 0 0; will-change: transfor
 
 .station rect, .station circle { fill: var(--station); stroke: var(--ink); stroke-width: 2.5; transition: fill 0.3s, r 0.3s, opacity 0.3s; }
 /* A train is in this station: tint it, and grow single-line stations so the train fits inside. */
-.station.occupied rect, .station.occupied circle { fill: var(--lamp); }
 .station:not(.interchange) circle { stroke-width: 2.5; }
 .label {
   font-family: var(--font-map);
@@ -263,48 +262,32 @@ svg.map.flying, svg.map.gesturing { transform-origin: 0 0; will-change: transfor
 .train { cursor: pointer; transition: transform 0.5s linear, opacity 0.25s; }
 .train.dim { opacity: 0; pointer-events: none; } /* focus mode: only the selected train is shown */
 .train .body { fill: var(--t-train); stroke: var(--train-edge); stroke-width: 1.8; stroke-linejoin: round; transition: transform 0.3s; }
-/* In a station: the arrow hides and the station itself fills yellow (no marker of its own;
-   the train's invisible hit circle still makes it tappable). */
-.train .dot { display: none; }
+/* In a station: the arrow hides and the station shows a mini train instead (the
+   train's invisible hit circle still makes it tappable). */
 .train.waiting .arrow { display: none; }
 .train .hit { fill: transparent; stroke: none; }
 
-/* TRAINS_ON_STATIONS (glyphs.ts): a station with a train in it turns into the
-   train (facing its way), or at an interchange the train sits on its marker;
-   with several, one train and a count badge. Trains are
-   a little bigger. */
-.map.trains-on-stations:not(.station-indicators) .train.waiting .arrow { display: inline; }
-/* Small stations hide under the train; the long markers at interchanges stay (the
-   train sits on top), as they also cover where lines join and end. */
-.map.trains-on-stations:not(.station-indicators) .station.occupied circle { opacity: 0; }
-.map.trains-on-stations:not(.station-indicators) .station.occupied rect { fill: var(--station); }
-
-/* Platform indicators (STATION_TRAINS = 'indicator'): a station with trains in
+/* Platform indicators: a station with trains in
    it shows a mini train for each, inside its marker, facing the way it will go.
    The marker keeps its shape (a small one grows a little), so nothing sits on top of it. */
 .station .ind { pointer-events: none; }
 .station .ind[hidden] { display: none; }
-.station-indicators .station.occupied rect, .station-indicators .station.occupied circle { fill: var(--station); }
-.station-indicators .station.occupied circle { r: 8.5; }
+.station.occupied rect, .station.occupied circle { fill: var(--station); }
+.station.occupied circle { r: 8.5; }
 .ind-arrow { fill: var(--ink); stroke: none; }
 /* Two or more trains: the count at the marker's top right. */
 .ind-badge[hidden] { display: none; }
-.station-indicators .station.occupied .ind-badge circle, .legend-marker .station .ind-badge circle {
+.station.occupied .ind-badge circle, .legend-marker .station .ind-badge circle {
   r: 5; fill: var(--ink); stroke: var(--station); stroke-width: 1.5;
 }
 .ind-badge text { fill: var(--station); stroke: none; font-size: 7.5px; font-weight: 700; font-family: var(--font-map); }
 .legend-marker .station .ind-badge circle { r: 4.2; }
 .legend-marker .ind-badge text { font-size: 6.5px; }
-.map.trains-on-stations .trains .train .body { transform: scale(1.2); }
-.map.trains-on-stations .trains .train .hit { r: 14; }
-.map.trains-on-stations .train .body { stroke-width: 2; }
+/* Trains a little bigger than the basic marker, with a thin outer edge. */
+.map .trains .train .body { transform: scale(1.2); }
+.map .trains .train .hit { r: 14; }
+.map .train .body { stroke-width: 2; }
 
-/* Count badge: several trains on one platform. */
-.badge { cursor: pointer; outline: none; }
-.badge:focus-visible circle { stroke: #ffd43b; stroke-width: 2.5; }
-.badge circle { fill: var(--ink); stroke: var(--station); stroke-width: 1.5; }
-.badge text { fill: var(--station); font-size: 8.5px; font-weight: 700; pointer-events: none; }
-.map.focus .badge { opacity: 0; pointer-events: none; }
 
 /* Several trains in one station: a small card in the panels' language. */
 .chooser {

@@ -19,7 +19,7 @@ import { finishedMsAgo, forgetTrains, pickLine, stationOf, trainPoint, type Trai
 import { api, BASE } from './base.ts';
 import { activeAlarms, alarmedStations, clearAlarm, onAlarmsChange } from './alarm.ts';
 import { checkAlarms } from './localAlarm.ts';
-import { BELL_PATH, INDICATOR_ARROW, INDICATOR_SCALE, LEGEND_TRAINS, STATION_TRAINS, stationIcon, STOPPED_SHAPE, TRAIN_SHAPE, trainIcon, TRAINS_ON_STATIONS } from './glyphs.ts';
+import { BELL_PATH, INDICATOR_ARROW, INDICATOR_SCALE, LEGEND_TRAINS, stationIcon, TRAIN_SHAPE, trainIcon } from './glyphs.ts';
 
 /** How often to check for new positions. Cheap: an unchanged snapshot comes back as an empty 304. */
 const POLL_MS = 5_000;
@@ -32,7 +32,7 @@ manifest.rel = 'manifest';
 manifest.href = `${BASE}manifest.webmanifest`;
 document.head.appendChild(manifest);
 
-// Train markers (TRAIN_SHAPE, STOPPED_SHAPE) live in glyphs.ts, shared with the panels.
+// Train markers (TRAIN_SHAPE) live in glyphs.ts, shared with the panels.
 
 // With the MetroLink shown, Drumcondra's name moves east of its dot (the metro runs west of it).
 if (SHOW_METRO && network.nodes['DCDRA']?.kind === 'station') network.nodes['DCDRA'].labelSide = 'e';
@@ -40,8 +40,6 @@ const geo = buildGeometry(network);
 const mapEl = document.getElementById('map')!;
 const statusEl = document.getElementById('status')!;
 const { svg, trains: trainsLayer } = renderMap(mapEl, network, geo);
-if (TRAINS_ON_STATIONS) svg.classList.add('trains-on-stations');
-if (STATION_TRAINS === 'indicator') svg.classList.add('station-indicators');
 const pz = attachPanZoom(svg, geo.bounds, 120, FRAME_PX);
 
 // ── Theme ───────────────────────────────────────────────────────
@@ -253,9 +251,10 @@ function frame() {
     if (p) all.push({ t, p });
   }
 
-  // One rule for stations: however many trains are in a station, it shows one
-  // train marker at its centre; two or more add a count badge, and clicking
-  // offers a choice (the selected train, if it's there, is the one shown).
+  // One rule for stations: however many trains are in a station, one train
+  // marker sits at its centre (its arrow hidden; the station's mini trains and
+  // count show them), and clicking offers a choice (the selected train, if it's
+  // there, is the one kept).
   groupOf.clear();
   const byStation = new Map<string, { t: Train; p: TrainPoint }[]>();
   for (const item of all) {
@@ -263,8 +262,7 @@ function frame() {
     if (at) byStation.set(at, [...(byStation.get(at) ?? []), item]);
   }
   const hidden = new Set<string>();
-  const badges: { key: string; p: TrainPoint; codes: string[] }[] = [];
-  for (const [id, inStation] of byStation) {
+  for (const inStation of byStation.values()) {
     // Trains that have finished their journey here aren't offered in the
     // station's list; if anything else is in the station, they aren't drawn.
     // (The train you're following stays, whatever it's doing.)
@@ -279,14 +277,11 @@ function frame() {
       groupOf.set(i.t.code, codes);
       if (i !== shown) hidden.add(i.t.code);
     }
-    badges.push({ key: id, p: shown.p, codes });
   }
   const placed = all.filter((i) => !hidden.has(i.t.code));
   const between = placed.filter((i) => !stationOf(network, i.t, now));
   keepLeft(between);
   spreadOverlaps(between);
-  // With platform indicators the count is shown inside the station itself.
-  renderBadges(STATION_TRAINS === 'indicator' ? [] : badges);
 
   for (const { t, p } of placed) {
     live.add(t.code);
@@ -295,7 +290,7 @@ function frame() {
     if (!g) {
       g = el('g', { class: 'train', tabindex: 0, role: 'button' }, trainsLayer);
       // Invisible larger hit area so markers are easy to tap.
-      g.innerHTML = TRAIN_SHAPE + STOPPED_SHAPE + '<circle class="hit" r="12"/>';
+      g.innerHTML = TRAIN_SHAPE + '<circle class="hit" r="12"/>';
       const code = t.code;
       g.addEventListener('click', (e) => pick(code, e));
       g.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick(code, null); });
@@ -329,13 +324,11 @@ function frame() {
   for (const [id, stEl] of stationEls) {
     const lit = panel.selected ? id === selStation : byStation.has(id);
     stEl.classList.toggle('occupied', lit);
-    if (STATION_TRAINS === 'indicator') {
-      // A mini train for each train here (next to leave first), facing its way.
-      let here = (byStation.get(id) ?? []).filter((i) => !hidden.has(i.t.code) || groupOf.has(i.t.code));
-      if (panel.selected) here = here.filter((i) => i.t.code === panel.selected);
-      here.sort((a, b) => departs(a.t) - departs(b.t) || a.t.code.localeCompare(b.t.code));
-      showIndicator(stEl, id, lit ? here.map((i) => i.p.dir) : []);
-    }
+    // A mini train for each train here (next to leave first), facing its way.
+    let here = (byStation.get(id) ?? []).filter((i) => !hidden.has(i.t.code) || groupOf.has(i.t.code));
+    if (panel.selected) here = here.filter((i) => i.t.code === panel.selected);
+    here.sort((a, b) => departs(a.t) - departs(b.t) || a.t.code.localeCompare(b.t.code));
+    showIndicator(stEl, id, lit ? here.map((i) => i.p.dir) : []);
     showAlarmBell(stEl, id, alarmed.has(id));
   }
   renderFollowBanner(now);
@@ -511,47 +504,13 @@ function showIndicator(stEl: SVGGElement, id: string, dirs: { x: number; y: numb
   badge.querySelector('text')!.textContent = dirs.length > 9 ? '9+' : String(dirs.length);
 }
 
-// ── Shared platforms: count badge + chooser ─────────────────────
+// ── Shared platforms: the chooser ──────────────────────────────
 const groupOf = new Map<string, string[]>();
-const badgeLayer = el('g', { class: 'badges' }, svg);
 const chooser = document.createElement('div');
 chooser.className = 'chooser';
 chooser.setAttribute('role', 'dialog');
 chooser.hidden = true;
 document.body.appendChild(chooser);
-
-const badgeEls = new Map<string, SVGGElement>();
-const D = Math.SQRT1_2;
-/** Badge direction = away from the label (label 'ne' → badge to the south-west, etc.). */
-const BADGE_SIDE: Record<string, { x: number; y: number }> = {
-  n: { x: D, y: D }, s: { x: D, y: -D }, e: { x: -D, y: -D }, w: { x: D, y: -D },
-  ne: { x: -D, y: D }, nw: { x: D, y: D }, se: { x: -D, y: -D }, sw: { x: D, y: -D },
-};
-/** Badges are kept (keyed by platform) and only updated, so clicks aren't lost to re-renders. */
-function renderBadges(badges: { key: string; p: TrainPoint; codes: string[] }[]) {
-  const seen = new Set<string>();
-  for (const b of badges) {
-    seen.add(b.key);
-    let g = badgeEls.get(b.key);
-    if (!g) {
-      g = el('g', { class: 'badge', role: 'button', tabindex: 0 }, badgeLayer);
-      el('circle', { r: 6 }, g);
-      el('text', { y: 3, 'text-anchor': 'middle' }, g);
-      el('title', {}, g);
-      g.addEventListener('click', (e) => pick(g!.dataset.codes!.split(',')[0]!, e));
-      g.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick(g!.dataset.codes!.split(',')[0]!, null); });
-      badgeEls.set(b.key, g);
-    }
-    g.dataset.codes = b.codes.join(',');
-    // Sit on the opposite side of the station from its name, so the label stays readable.
-    const side = geo.stationById.get(b.key.split('|')[0]!)?.station.labelSide ?? 'n';
-    const v = BADGE_SIDE[side] ?? { x: D, y: D };
-    g.setAttribute('transform', `translate(${(b.p.x + v.x * 13).toFixed(1)} ${(b.p.y + v.y * 13).toFixed(1)})`);
-    g.querySelector('text')!.textContent = String(b.codes.length);
-    g.querySelector('title')!.textContent = `${b.codes.length} trains in this station`;
-  }
-  for (const [k, g] of badgeEls) if (!seen.has(k)) { g.remove(); badgeEls.delete(k); }
-}
 
 /** Open a train — or, if it shares a platform with others, ask which one. */
 function pick(code: string, e: MouseEvent | null) {
