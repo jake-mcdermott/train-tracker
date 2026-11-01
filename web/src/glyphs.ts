@@ -54,16 +54,16 @@ const COUNT = (n: number) => `<g class="badge" transform="translate(9 -4)"><circ
 const mini = (x: number, deg: number, k = INDICATOR_SCALE) => `<path class="ind-arrow" d="${INDICATOR_ARROW}" transform="translate(${x} 0) rotate(${deg}) scale(${k})"/>`;
 export const LEGEND_TRAINS: { marker: string; label: string }[] = STATION_TRAINS === 'indicator'
   ? [
-      { marker: legendMarker(`<g class="train">${TRAIN_SHAPE}</g>`), label: 'Train on its way' },
-      { marker: legendMarker(`<g class="station"><circle r="6.6"/>${mini(0, 0, 0.5)}</g>`), label: 'Train in a station, and the way it’s going' },
-      { marker: legendMarker(`<g class="station"><rect x="-8.5" y="-6.5" width="17" height="13" rx="6.5"/>${mini(-2.9, -90, 0.48)}${mini(2.9, 90, 0.48)}<g class="ind-badge" transform="translate(9.5 -5.5)"><circle r="4.2"/><text y="2.5" text-anchor="middle">2</text></g></g>`), label: 'Several in a station. Tap to choose' },
-    ]
+    { marker: legendMarker(`<g class="train">${TRAIN_SHAPE}</g>`), label: 'Train on its way' },
+    { marker: legendMarker(`<g class="station"><circle r="6.6"/>${mini(0, 0, 0.5)}</g>`), label: 'Train in a station' },
+    { marker: legendMarker(`<g class="station"><rect x="-8.5" y="-6.5" width="17" height="13" rx="6.5"/>${mini(-2.9, -90, 0.48)}${mini(2.9, 90, 0.48)}<g class="ind-badge" transform="translate(9.5 -5.5)"><circle r="4.2"/><text y="2.5" text-anchor="middle">2</text></g></g>`), label: 'Several in a station. Tap to choose' },
+  ]
   : TRAINS_ON_STATIONS
-  ? [
+    ? [
       { marker: legendMarker(`<g class="train">${TRAIN_SHAPE}</g>`), label: 'A train. In a station, it takes the station’s place' },
       { marker: legendMarker(`<g class="train">${TRAIN_SHAPE}</g>${COUNT(3)}`), label: 'Several trains in a station. Tap to choose' },
     ]
-  : [
+    : [
       { marker: legendMarker(`<g class="train">${TRAIN_SHAPE}</g>`), label: 'Train en-route' },
       { marker: legendMarker(OCCUPIED), label: 'Train in a station' },
       { marker: legendMarker(`${OCCUPIED}${COUNT(2)}`), label: 'More than one. Tap to choose' },

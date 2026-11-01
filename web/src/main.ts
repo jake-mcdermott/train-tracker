@@ -164,7 +164,6 @@ const panel = createPanel({
 
 // ── Loading states ──────────────────────────────────────────────
 // First load: a loader over the map until the first positions arrive.
-// Every refresh: the live dot in the header spins while the update is fetched.
 const loader = document.getElementById('loader')!;
 const loaderText = loader.querySelector<HTMLElement>('.loader-text')!;
 let failures = 0;
@@ -179,12 +178,8 @@ function loaded() {
     window.setTimeout(() => openIntro(introColours), 700); // first visit only
   }, Math.max(0, MIN_LOADER_MS - performance.now()));
 }
-const MIN_SPIN_MS = 500; // long enough to notice, not so long it nags
-
 let lastTag: string | null = null;
 async function poll() {
-  const started = performance.now();
-  statusEl.classList.add('fetching');
   try {
     const res = await fetch(api('trains'), { cache: 'no-store', headers: lastTag ? { 'If-None-Match': lastTag } : {} });
     if (res.status === 304 && snapshot) { failures = 0; updateStatus(); return; } // nothing new since last time
@@ -213,9 +208,6 @@ async function poll() {
     // Retry soon rather than waiting a full poll interval (e.g. server still starting).
     clearTimeout(retryTimer);
     retryTimer = window.setTimeout(() => void poll().then(frame), 2000);
-  } finally {
-    const left = MIN_SPIN_MS - (performance.now() - started);
-    window.setTimeout(() => statusEl.classList.remove('fetching'), Math.max(0, left));
   }
 }
 let retryTimer: number | undefined;

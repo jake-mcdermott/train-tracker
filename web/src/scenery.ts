@@ -39,10 +39,9 @@ const AIRPORT = { x: 3, y: stretchY(-12.2) };
 /**
  * Heritage landmarks beyond the suburbs, drawn as small hand-made glyphs in
  * the scenery colours: Maynooth University and Glendalough (in the Wicklow
- * Mountains). The 'mound' (Newgrange) and 'hill' (Hill of Tara) glyphs are
- * kept for reuse.
+ * Mountains).
  */
-const LANDMARKS: { x: number; y: number; name: string; glyph: 'mound' | 'hill' | 'tower' | 'college' }[] = [
+const LANDMARKS: { x: number; y: number; name: string; glyph: 'tower' | 'college' }[] = [
   { x: -23, y: stretchY(-5.9), name: 'Maynooth University', glyph: 'college' }, // just north of Maynooth station
   { x: 5.4, y: stretchY(27.4), name: 'Glendalough', glyph: 'tower' },
 ];
@@ -130,16 +129,7 @@ export function renderScenery(svg: SVGSVGElement, before: Element) {
   // Landmarks (colours inline as a fallback; CSS supplies both themes).
   for (const lm of LANDMARKS) {
     const lg = el('g', { class: `landmark lm-${lm.glyph}`, transform: `translate(${px(lm.x)} ${px(lm.y)}) scale(1.7)` }, g);
-    if (lm.glyph === 'mound') {
-      // Newgrange: a low grassy mound with its white quartz facade.
-      el('path', { class: 'lm-body', d: 'M-15 0 Q-13 -10 0 -10.5 Q13 -10 15 0 Z', fill: '#dadccb' }, lg);
-      el('path', { class: 'lm-quartz', d: 'M-10.5 -1.2 Q-9 -6.4 0 -6.8 Q9 -6.4 10.5 -1.2', fill: 'none', stroke: '#ffffff', 'stroke-width': 2.6, 'stroke-linecap': 'round' }, lg);
-      el('rect', { class: 'lm-ink', x: -1.4, y: -4.6, width: 2.8, height: 4.6, rx: 0.6, fill: '#9da291' }, lg);
-    } else if (lm.glyph === 'hill') {
-      // Hill of Tara: a gentle hill with the Lia Fáil standing on top.
-      el('path', { class: 'lm-body', d: 'M-16 0 Q-6 -9 0 -9 Q6 -9 16 0 Z', fill: '#e7e8dc' }, lg);
-      el('rect', { class: 'lm-ink', x: -1.3, y: -15.5, width: 2.6, height: 7.5, rx: 1.3, fill: '#9da291' }, lg);
-    } else if (lm.glyph === 'college') {
+    if (lm.glyph === 'college') {
       // Maynooth University: a long Gothic college range with a central spire.
       el('path', { class: 'lm-body', d: 'M-14 0 V-6.5 L-11 -9 L-8 -6.5 L-5 -9 L-2 -6.5 H2 L5 -9 L8 -6.5 L11 -9 L14 -6.5 V0 Z', fill: '#dadccb' }, lg);
       el('path', { class: 'lm-ink', d: 'M-2.4 0 V-11 L0 -19 L2.4 -11 V0 Z', fill: '#9da291' }, lg);
@@ -164,8 +154,7 @@ export function renderScenery(svg: SVGSVGElement, before: Element) {
     if (!SHOW_METRO) el('text', { class: 'scenery-label landmark-label', x: px(SPIRE.x), y: px(SPIRE.y) + 11, 'font-size': 9.5, 'text-anchor': 'middle' }, g).textContent = "O'Connell St";
   }
 
-  // Stadiums: a bowl of stands around a pitch.
-  // Just the names, where the grounds are (no stadium drawing).
+  // Stadiums: just the names, where the grounds are.
   for (const st of STADIUMS) label(g, st.x, st.y + 0.3, st.name, 'scenery-label stadium-label', 9.5);
 
   // Dublin Airport
