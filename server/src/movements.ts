@@ -138,6 +138,29 @@ export function rejectImpossiblePosition(train: Train, stops: StopTime[], nowMs:
   return true;
 }
 
+/** How far past due at its next stop a moving train can be before it's flagged "no recent update". */
+export const STALE_GRACE_MS = 5 * 60_000;
+
+/**
+ * "No recent update" by the timetable rather than the clock. The feed flags a
+ * train stale after 20 min on the same "Departed X, next stop Y", but some
+ * hops just take that long (Mullingar to Edgeworthstown, or anything running
+ * late). With the train's timetable, it's only stale once it's more than
+ * STALE_GRACE_MS overdue at its next stop (Irish Rail's expected time there,
+ * else the timetable plus its current lateness). Clears the flag otherwise.
+ */
+export function judgeStale(train: Train, stops: StopTime[], nowMs: number): void {
+  const pos = train.position;
+  if (!pos?.moving || !train.issues.some((i) => i.kind === 'stale')) return;
+  const next = stops.find((s) => s.nodeId === pos.toId && s.kind !== 'timing') ?? stops.find((s) => s.nodeId === pos.toId);
+  if (!next) return;
+  const expected = next.expectedArrival ?? next.expectedDeparture;
+  const scheduled = next.scheduledArrival ?? next.scheduledDeparture;
+  const due = expected ? Date.parse(expected) : scheduled ? Date.parse(scheduled) + Math.max(0, train.lateMins ?? 0) * 60_000 : NaN;
+  if (!Number.isFinite(due)) return;
+  if (nowMs <= due + STALE_GRACE_MS) train.issues = train.issues.filter((i) => i.kind !== 'stale');
+}
+
 /** How far past due at its next stop a silent train can be before it's taken off the map. */
 export const LOST_AFTER_MS = 20 * 60_000;
 /** Without a timetable to judge by, a moving train silent this long is taken off the map. */

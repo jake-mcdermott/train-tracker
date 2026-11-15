@@ -72,8 +72,6 @@ const nodeList: NetworkNode[] = [
   st('WBROK', 'Woodbrook', 16.75, 23.25, 'e', 53.22, -6.1101),
   st('BRAY', 'Bray', 16.75, 24.75, 'e', 53.2043, -6.10046, { label: 'Bray Daly' }),
   st('GSTNS', 'Greystones', 16.75, 26.75, 'e', 53.1442, -6.06085),
-  st('KCOOL', 'Kilcoole', 16.75, 28.25, 'e', 53.107, -6.04112),
-  st('WLOW', 'Wicklow', 16.75, 30.25, 'e', 52.9882, -6.05338),
 
   // ── North-east: DART / Northern ───────────────────────────────
   st('CTARF', 'Clontarf Road', 2, -2, 'se', 53.3629, -6.22753),
@@ -167,6 +165,9 @@ const nodeList: NetworkNode[] = [
   jn('J_PTG', 'Portarlington Junction', -25, 9.5),
   jn('J_ATH', 'Athlone line (map edge)', -26, 9.5),
   st('PTLSE', 'Portlaoise', -26, 10.5, 'e', 53.0367, -7.3019),
+  // Past Portlaoise, where the Cork line leaves the map (like the Athlone and
+  // Waterford lines): trains to and from Cork, Limerick and Kerry run along it.
+  jn('J_CRK', 'Cork line (map edge)', -26.6, 11.1),
 ];
 
 const CITY_LOOP = ['CNLLY', 'TARA', 'PERSE'];
@@ -180,7 +181,7 @@ const MAYNOOTH_WEST = [
   'LXCON', 'LXLSA', 'MYNTH', 'KCOCK', 'J_KCK', 'J_KCK2', 'ENFLD', 'MLGAR', 'ETOWN', 'LFORD', 'DRMOD', 'CKOSH',
   'BOYLE', 'BMOTE', 'CLNEY', 'SLIGO',
 ];
-const KILDARE_WEST = ['J_ISL', 'CHORC', 'CLDKN', 'KISHO', 'ADMTN', 'HZLCH', 'J_HZL', 'SALNS', 'NBRGE', 'KDARE', 'J_CHV', 'MONVN', 'PTRTN', 'J_PTG', 'PTLSE'];
+const KILDARE_WEST = ['J_ISL', 'CHORC', 'CLDKN', 'KISHO', 'ADMTN', 'HZLCH', 'J_HZL', 'SALNS', 'NBRGE', 'KDARE', 'J_CHV', 'MONVN', 'PTRTN', 'J_PTG', 'PTLSE', 'J_CRK'];
 
 /**
  * Line order matters: on shared track, lines are laid side by side in this
@@ -207,7 +208,7 @@ const lines: Line[] = [
     id: 'southeastern',
     name: 'South Eastern Commuter',
     colour: '#1971c2',
-    paths: [[...CITY_LOOP, ...COAST_SOUTH, 'KCOOL', 'WLOW']],
+    paths: [[...CITY_LOOP, ...COAST_SOUTH]],
   },
   {
     id: 'western',
@@ -244,10 +245,10 @@ const gateways: Network['gateways'] = [
     places: ['Newry', 'Portadown', 'Lurgan', 'Lisburn', 'Belfast', 'Belfast Grand Central', 'Belfast Lanyon Place'],
   },
   {
-    node: 'PTLSE', // Cork, Limerick and Kerry
+    node: 'J_CRK', // Cork, Limerick and Kerry, past Portlaoise
     label: 'To Cork & Limerick',
     places: [
-      'Ballybrophy', 'Templemore', 'Thurles', 'Limerick Junction', 'Charleville',
+      'Lisduff', 'Ballybrophy', 'Templemore', 'Thurles', 'Limerick Junction', 'Charleville',
       'Mallow', 'Cork', 'Kent', 'Killarney', 'Killarney Junction', 'Tralee', 'Limerick', 'Ennis', 'Nenagh', 'Roscrea',
     ],
   },
@@ -265,9 +266,9 @@ const gateways: Network['gateways'] = [
     ],
   },
   {
-    node: 'WLOW', // Rosslare line
-    label: 'To Rosslare',
-    places: ['Rathdrum', 'Arklow', 'Gorey', 'Enniscorthy', 'Wexford', 'Rosslare Strand', 'Rosslare Europort'],
+    node: 'GSTNS', // Rosslare line (live positions aren't reliable past Greystones)
+    label: 'To Wicklow & Rosslare',
+    places: ['Kilcoole', 'Wicklow', 'Rathdrum', 'Arklow', 'Gorey', 'Enniscorthy', 'Wexford', 'Rosslare Strand', 'Rosslare Europort'],
   },
 ];
 

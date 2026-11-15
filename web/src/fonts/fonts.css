@@ -77,5 +77,5 @@
   font-weight: 400;
   font-display: swap;
   src: url(./files/bungee-400-text.woff2) format('woff2');
-  unicode-range: U+20, U+2f, U+41, U+43-45, U+49-4b, U+4d-4f, U+52-54, U+61, U+63, U+65, U+69, U+6b, U+6d-6f, U+72-74;
+  unicode-range: U+20, U+2e-2f, U+41, U+43-45, U+49-4b, U+4d-4f, U+52-54, U+61, U+63, U+65, U+69-6b, U+6d-6f, U+72-74;
 }

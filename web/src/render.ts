@@ -169,6 +169,8 @@ export interface RouteFocus {
   calls: Set<string> | null;
   /** Stations already behind the train on this journey (drawn greyed). */
   passed: Set<string>;
+  /** More of the route in other colours (a journey with a change: the second train's line). */
+  more?: { d: string; colour: string }[];
 }
 
 /**
@@ -195,9 +197,12 @@ export function setRouteFocus(svg: SVGSVGElement, focus: RouteFocus | null) {
   } else {
     layer.replaceChildren();
   }
-  if (focus && focus.d) {
-    const path = el('path', { d: focus.d, stroke: focus.colour, 'stroke-width': LINE_WIDTH + 1, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, layer);
-    drawDirectionArrows(layer, path);
+  if (focus) {
+    for (const part of [{ d: focus.d, colour: focus.colour }, ...(focus.more ?? [])]) {
+      if (!part.d) continue;
+      const path = el('path', { d: part.d, stroke: part.colour, 'stroke-width': LINE_WIDTH + 1, fill: 'none', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }, layer);
+      drawDirectionArrows(layer, path);
+    }
   }
   svg.querySelectorAll<SVGElement>('.station, .label').forEach((e) => {
     const code = e.dataset.code ?? '';

@@ -1,11 +1,11 @@
 import './fonts/fonts.css'; // self-hosted (npm run fonts)
 import './style.css';
-import { network, stretchY, trainName } from '@tt/shared';
+import { network, shownIssues, stretchY, trainName } from '@tt/shared';
 import type { StopTime, Train, TrainsResponse } from '@tt/shared';
 import { clock, esc, shortName } from './format.ts';
 import { lastEvent, trainKind, trainTitle } from './describe.ts';
 import { buildGeometry, LINE_GAP, UNIT } from './geometry.ts';
-import { createStationBoard, homeStation } from './board.ts';
+import { createStationBoard, homeStation, type ScheduledInfo } from './board.ts';
 import { createPanel } from './panel.ts';
 import { attachPanZoom } from './panzoom.ts';
 import { FRAME, FRAME_PX } from './scenery.ts';
@@ -137,13 +137,31 @@ function updateFocus(code: string | null) {
   setRouteFocus(svg, { d: geo.routePath(route.nodes, lineId), colour, nodes, calls: route.calls, passed });
 }
 
+/**
+ * Trains opened from a station's departures that haven't started yet (not in
+ * the live feed): a stand-in Train, "expected" at its first station, until the
+ * real one appears in the snapshot and takes over.
+ */
+const scheduled = new Map<string, Train>();
+function scheduledTrain(i: ScheduledInfo): Train {
+  const service: Train['service'] = /^E/i.test(i.code) ? 'dart' : /^[PD]/i.test(i.code) ? 'commuter' : /^[AB]/i.test(i.code) ? 'intercity' : 'other';
+  const activity = { kind: 'expected' as const, at: i.origin ?? '', departureTime: i.originTime ?? '' };
+  return {
+    code: i.code, date: i.date, status: 'N', direction: '', lat: null, lon: null, service,
+    origin: i.origin, destination: i.destination, originTime: i.originTime, lateMins: null, reportedLateMins: null,
+    activity, reportedActivity: activity, issues: [], position: null, timing: null, publicMessage: '',
+  };
+}
+
 const panel = createPanel({
   root: document.getElementById('panel')!,
   net: network,
-  getTrain: (code) => snapshot?.trains.find((t) => t.code === code),
+  // Running (in the snapshot), else opened from a station's timetable before it started.
+  getTrain: (code) => snapshot?.trains.find((t) => t.code === code) ?? scheduled.get(code),
   lineFor: (code) => network.lines.find((l) => l.id === lineFor.get(code)),
   isPill: (id) => { const st = geo.stationById.get(id); return !!st && (st.interchange || st.width > 1); },
   onChange: (code) => {
+    for (const c of scheduled.keys()) if (c !== code) scheduled.delete(c);
     if (code) stationBoard.close(); // one panel at a time
     updateFocus(code);
     frame();
@@ -182,21 +200,7 @@ async function poll() {
     const res = await fetch(api('trains'), { cache: 'no-store', headers: lastTag ? { 'If-None-Match': lastTag } : {} });
     if (res.status === 304 && snapshot) { failures = 0; updateStatus(); return; } // nothing new since last time
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    lastTag = res.headers.get('ETag');
-    snapshot = (await res.json()) as TrainsResponse;
-    lineFor.clear();
-    routes.clear();
-    for (const t of snapshot.trains) placeTrain(t);
-    updateStatus();
-    panel.refresh();
-    stationBoard.refresh(); // who's at the platform may have changed
-    void checkAlarms(trainOfSnapshot); // tidy finished alerts; alert for ones this page watches itself (no push)
-    for (const code of timetables.keys()) if (!lineFor.has(code)) timetables.delete(code);
-    if (panel.selected) updateFocus(panel.selected);
-    if (!snapshot.trains.length && snapshot.fetchedAt.startsWith('1970')) throw new Error('waiting for first update');
-    failures = 0;
-    loaded();
-    openSharedTrain();
+    apply((await res.json()) as TrainsResponse, res.headers.get('ETag'));
   } catch (err) {
     failures++;
     if (!loader.classList.contains('done') && failures > 1) loaderText.textContent = "Can't reach Irish Rail right now. Retrying…";
@@ -209,6 +213,44 @@ async function poll() {
   }
 }
 let retryTimer: number | undefined;
+
+/** Take in a new snapshot of the trains: from a poll, or the one written into the page. */
+function apply(next: TrainsResponse, tag: string | null) {
+  lastTag = tag;
+  snapshot = next;
+  lineFor.clear();
+  routes.clear();
+  for (const t of snapshot.trains) placeTrain(t);
+  updateStatus();
+  panel.refresh();
+  stationBoard.refresh(); // who's at the platform may have changed
+  void checkAlarms(trainOfSnapshot); // tidy finished alerts; alert for ones this page watches itself (no push)
+  for (const code of timetables.keys()) if (!lineFor.has(code)) timetables.delete(code);
+  if (panel.selected) updateFocus(panel.selected);
+  if (!snapshot.trains.length && snapshot.fetchedAt.startsWith('1970')) throw new Error('waiting for first update');
+  failures = 0;
+  loaded();
+  openSharedTrain();
+}
+
+/** Older than this, the trains written into the page aren't drawn (a copy of the page
+ * from the service worker's cache carries whatever trains were running back then). */
+const EMBEDDED_MAX_AGE_MS = 60_000;
+
+/** The trains the server wrote into the page, if they're recent: true if drawn. */
+function applyEmbedded(): boolean {
+  const el = document.getElementById('tt-snapshot');
+  if (!el?.textContent) return false; // e.g. the Vite dev server, which serves the bare page
+  try {
+    const { tag, snapshot: s } = JSON.parse(el.textContent) as { tag: string; snapshot: TrainsResponse };
+    el.remove();
+    if (!s?.trains?.length || !(Date.now() - Date.parse(s.fetchedAt) < EMBEDDED_MAX_AGE_MS)) return false;
+    apply(s, tag);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 /** A train that has reached its destination stays on the map this long (so you
  * see it pull in), then goes, as it would once Irish Rail marks it terminated. */
@@ -239,6 +281,15 @@ const departs = (t: Train) => {
 const pointOf = new Map<string, TrainPoint>();
 const angleOf = new Map<string, number>();
 
+/**
+ * "Going to…": the trains that go from the station to the chosen destination.
+ * While it's set (and no single train is selected), only these are shown on the map.
+ */
+let journeyTrains: Set<string> | null = null;
+
+/** Shown on the map while a "Going to…" journey is chosen (every train when none is). */
+const onJourney = (code: string) => !journeyTrains || journeyTrains.has(code);
+
 function frame() {
   if (!snapshot) return;
   const now = Date.now();
@@ -250,6 +301,10 @@ function frame() {
     const p = trainPoint(network, geo, t, lineFor.get(t.code) ?? null, now, routes.get(t.code) ?? null);
     if (p) all.push({ t, p });
   }
+
+  // The train whose panel is open, if it's on the map. (One opened from a station's
+  // timetable before it has started isn't: then the map shows everything as usual.)
+  const focus = panel.selected && all.some((i) => i.t.code === panel.selected) ? panel.selected : null;
 
   // One rule for stations: however many trains are in a station, one train
   // marker sits at its centre (its arrow hidden; the station's mini trains and
@@ -266,13 +321,13 @@ function frame() {
     // Trains that have finished their journey here aren't offered in the
     // station's list; if anything else is in the station, they aren't drawn.
     // (The train you're following stays, whatever it's doing.)
-    const items = inStation.filter((i) => i.t.code === panel.selected || finishedMsAgo(network, i.t, now) == null);
+    const items = inStation.filter((i) => i.t.code === focus || finishedMsAgo(network, i.t, now) == null);
     const keep = items.length ? items : inStation.slice(0, 1);
     for (const i of inStation) if (!keep.includes(i)) hidden.add(i.t.code);
     if (items.length < 2) continue;
     items.sort((a, b) => departs(a.t) - departs(b.t) || a.t.code.localeCompare(b.t.code));
     const codes = items.map((i) => i.t.code);
-    const shown = items.find((i) => i.t.code === panel.selected) ?? items[0]!;
+    const shown = items.find((i) => i.t.code === focus) ?? items.find((i) => onJourney(i.t.code)) ?? items[0]!;
     for (const i of items) {
       groupOf.set(i.t.code, codes);
       if (i !== shown) hidden.add(i.t.code);
@@ -293,6 +348,10 @@ function frame() {
       g.innerHTML = TRAIN_SHAPE + '<circle class="hit" r="12"/>';
       const code = t.code;
       g.addEventListener('click', (e) => pick(code, e));
+      // Start fetching its stops as soon as a finger touches it (a tap takes ~100 ms to
+      // become a click), or a mouse is over it, so the panel opens with them.
+      g.addEventListener('pointerdown', () => panel.prefetch(code));
+      g.addEventListener('pointerenter', (e) => { if (e.pointerType === 'mouse') panel.prefetch(code); });
       g.addEventListener('keydown', (e) => { if (e.key === 'Enter') pick(code, null); });
       markers.set(t.code, g);
     }
@@ -304,10 +363,11 @@ function frame() {
     // CSS transform (not the attribute) so the .train transition can tween between frames.
     g.style.transform = `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px) rotate(${deg.toFixed(1)}deg)`;
     g.classList.toggle('waiting', stationOf(network, t, now) != null);
-    g.classList.toggle('selected', panel.selected === t.code);
-    g.classList.toggle('dim', panel.selected != null && panel.selected !== t.code);
-    g.classList.toggle('suspect', t.issues.some((i) => i.kind !== 'stale'));
-    g.classList.toggle('stale', t.issues.some((i) => i.kind === 'stale'));
+    g.classList.toggle('selected', focus === t.code);
+    g.classList.toggle('dim', focus != null ? focus !== t.code : !onJourney(t.code));
+    const shown = shownIssues(t.issues);
+    g.classList.toggle('suspect', shown.some((i) => i.kind !== 'stale'));
+    g.classList.toggle('stale', shown.some((i) => i.kind === 'stale'));
     const group = groupOf.get(t.code);
     g.setAttribute('aria-label', group ? `${group.length} trains in this station` : `${trainTitle(t)}. ${lastEvent(network, t, now)}`);
   }
@@ -317,16 +377,17 @@ function frame() {
   // Light up stations that have a train in them.
   // While one train is selected, only its own station (if it's in one) stays lit;
   // every other train disappears (see .train.dim).
-  const selTrain = panel.selected ? snapshot.trains.find((t) => t.code === panel.selected) : undefined;
+  const selTrain = focus ? snapshot.trains.find((t) => t.code === focus) : undefined;
   const selStation = selTrain ? stationOf(network, selTrain, now) : null;
   // Stations you've set an alarm for (on a train that's still running) carry a bell.
   const alarmed = alarmedStations((c, dt) => !!snapshot?.trains.some((t) => t.code === c && t.date === dt));
   for (const [id, stEl] of stationEls) {
-    const lit = panel.selected ? id === selStation : byStation.has(id);
-    stEl.classList.toggle('occupied', lit);
     // A mini train for each train here (next to leave first), facing its way.
     let here = (byStation.get(id) ?? []).filter((i) => !hidden.has(i.t.code) || groupOf.has(i.t.code));
-    if (panel.selected) here = here.filter((i) => i.t.code === panel.selected);
+    if (focus) here = here.filter((i) => i.t.code === focus);
+    else here = here.filter((i) => onJourney(i.t.code));
+    const lit = focus ? id === selStation : journeyTrains ? here.length > 0 : byStation.has(id);
+    stEl.classList.toggle('occupied', lit);
     here.sort((a, b) => departs(a.t) - departs(b.t) || a.t.code.localeCompare(b.t.code));
     showIndicator(stEl, id, lit ? here.map((i) => i.p.dir) : []);
     showAlarmBell(stEl, id, alarmed.has(id));
@@ -636,6 +697,7 @@ const stationBoard = createStationBoard({
   linesAt: (id) => geo.stationById.get(id)?.lineIds ?? [],
   lineOfTrain: (code) => lineFor.get(code),
   hasTrain: (code) => !!snapshot?.trains.some((t) => t.code === code && visible(t)),
+  lateOf: (code) => snapshot?.trains.find((t) => t.code === code && visible(t))?.lateMins ?? null,
   // The same trains the station's marker shows, next to leave first.
   trainsHere: (id) => {
     const now = Date.now();
@@ -646,7 +708,11 @@ const stationBoard = createStationBoard({
   },
   // Following a train from a station's departures: open it and glide the map over to it.
   openTrain: (code) => { panel.open(code); flyToTrain(code); },
+  // Not running yet: the train panel, from its timetable (it joins the map when it starts).
+  openSchedule: (info) => { scheduled.set(info.code, scheduledTrain(info)); panel.open(info.code); },
   onJourney: (from, to) => showJourney(from, to),
+  onJourneyRoute: (legs) => showLegs(legs),
+  onJourneyTrains: (codes) => { journeyTrains = codes ? new Set(codes) : null; frame(); },
   onChange: (id) => {
     if (id) panel.close();
     for (const [sid, el2] of stationEls) el2.classList.toggle('selected-station', sid === id);
@@ -685,7 +751,9 @@ function chooseStation(code: string) {
 
 /** "Going to…": highlight the track between the two stations (or clear it). */
 const railGraph = buildGraph(network);
+let journeyEnds: [string, string] | null = null;
 function showJourney(from: string, to: string | null) {
+  journeyEnds = to ? [from, to] : null;
   if (!to) { if (!panel.selected) setRouteFocus(svg, null); return; }
   const nodes = shortestPath(railGraph, from, to);
   if (!nodes || nodes.length < 2) return;
@@ -694,6 +762,25 @@ function showJourney(from: string, to: string | null) {
   const lineId = fromLines.find((l) => toLines.includes(l)) ?? fromLines[0] ?? null;
   const colour = network.lines.find((l) => l.id === lineId)?.colour ?? '#16181d';
   setRouteFocus(svg, { d: geo.routePath(nodes, lineId), colour, nodes: new Set(nodes), calls: null, passed: new Set() });
+}
+/**
+ * A journey with a change: each leg in its own train's line colour (back to the
+ * plain route between the two stations with null).
+ */
+function showLegs(legs: { from: string; to: string; line: string | null }[] | null) {
+  if (!legs?.length) { if (journeyEnds) showJourney(...journeyEnds); return; }
+  const parts = legs.flatMap((l) => {
+    const nodes = shortestPath(railGraph, l.from, l.to);
+    if (!nodes || nodes.length < 2) return [];
+    const lineId = l.line ?? geo.stationById.get(l.from)?.lineIds[0] ?? null;
+    return [{ nodes, d: geo.routePath(nodes, lineId), colour: network.lines.find((x) => x.id === lineId)?.colour ?? '#16181d' }];
+  });
+  if (!parts.length) return;
+  const [first, ...rest] = parts;
+  setRouteFocus(svg, {
+    d: first!.d, colour: first!.colour, more: rest.map(({ d, colour }) => ({ d, colour })),
+    nodes: new Set(parts.flatMap((p) => p.nodes)), calls: null, passed: new Set(),
+  });
 }
 // Pointing at a station's marker or its name lights up both.
 let hoverId: string | null = null;
@@ -715,6 +802,17 @@ for (const layer of [svg.querySelector('.stations')!, svg.querySelector('.labels
 }
 svg.querySelector('.stations')!.addEventListener('click', openStationFrom);
 svg.querySelector('.labels')!.addEventListener('click', openStationFrom);
+// As with trains: start fetching a station's board as a finger touches it or a mouse is over it.
+const prefetchStationFrom = (e: PointerEvent) => {
+  if (e.type === 'pointerover' && e.pointerType !== 'mouse') return;
+  const code = (e.target as Element).closest<SVGElement>('.station, .label')?.dataset.code;
+  if (code) stationBoard.prefetch(code);
+};
+for (const layer of ['.stations', '.labels']) {
+  const g = svg.querySelector(layer)!;
+  g.addEventListener('pointerdown', prefetchStationFrom as EventListener);
+  g.addEventListener('pointerover', prefetchStationFrom as EventListener);
+}
 
 
 /**
@@ -848,11 +946,14 @@ if (!shared.train && !(shared.station && network.nodes[shared.station]?.kind ===
   }
 }
 
+// Draw the trains written into the page straight away, then check for newer ones
+// (usually a 304, since the page carried the latest snapshot's tag).
+if (applyEmbedded()) frame();
 void poll().then(frame);
 // Only while the page is in view: no data or battery spent in a background tab,
 // and fresh positions straight away on coming back to it.
 setInterval(() => { if (!document.hidden) void poll(); }, POLL_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void poll().then(frame); });
-setInterval(frame, FRAME_MS);
+setInterval(() => { if (!document.hidden) frame(); }, FRAME_MS); // nothing to move in a background tab
 setInterval(() => void checkAlarms(trainOfSnapshot), 15_000);
 onAlarmsChange(frame); // the bell on the map shows straight away

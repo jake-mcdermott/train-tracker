@@ -43,3 +43,97 @@ test('timetable: stops are matched to map stations by distance', () => {
 test('csv: quotes, doubled quotes, CRLF and a BOM', () => {
   assert.deepEqual(csv('﻿a,b\r\n"x, y","say ""hi"""\r\n'), [{ a: 'x, y', b: 'say "hi"' }]);
 });
+
+test('timetable: a train found by its code, on the days it runs', () => {
+  // E401 runs Thursday 22 Oct but is cancelled Friday 23 Oct.
+  assert.equal(tt.knows('E401', '22 Oct 2026'), true);
+  assert.equal(tt.knows('E401', '23 Oct 2026'), false);
+  assert.equal(tt.knows('E101', '24 Oct 2026'), false); // weekdays only
+  assert.equal(tt.knows('NOPE', '23 Oct 2026'), false);
+  const stops = tt.stopsFor('E101', '23 Oct 2026')!;
+  assert.equal(stops[0]!.kind, 'origin');
+  assert.equal(stops.at(-1)!.kind, 'destination');
+  assert.equal(stops[0]!.nodeId, 'MHIDE');
+  assert.equal(local({ departs: stops[0]!.scheduledDeparture }), 'Fri 10:00');
+  assert.ok(stops.every((s) => s.actualArrival == null && s.expectedArrival == null));
+});
+
+test('timetable: the rest of the day\'s departures from a station', () => {
+  // Friday 23 Oct from 09:00 Irish time: everything leaving Malahide, soonest first.
+  const deps = tt.departures('MHIDE', at('2026-10-23T08:00:00Z'), at('2026-10-24T02:00:00Z'));
+  assert.deepEqual(deps.map((d) => [d.trainCode, local({ departs: d.departs })]), [['E101', 'Fri 10:00'], ['E301', 'Fri 12:00'], ['E199', 'Sat 01:10']]);
+  assert.equal(deps[0]!.date, '23 Oct 2026');
+  assert.equal(deps[0]!.originTime, '10:00');
+  assert.equal(deps[0]!.destination, 'Bray');
+  // Trains ending their journey at a station aren't departures from it.
+  assert.ok(!tt.departures('PERSE', at('2026-10-23T08:00:00Z'), at('2026-10-24T02:00:00Z')).some((d) => d.destination === 'Pearse'));
+});
+
+test('timetable: the railway\'s day ends at 03:00 Irish time', async () => {
+  const { endOfServiceDay } = await import('./timetable.ts');
+  const iso = (ms: number) => new Date(ms).toISOString();
+  assert.equal(iso(endOfServiceDay(at('2026-10-23T09:00:00Z'))), '2026-10-24T02:00:00.000Z'); // summer time: 03:00 IST
+  assert.equal(iso(endOfServiceDay(at('2026-11-02T01:00:00Z'))), '2026-11-02T03:00:00.000Z'); // 01:00 GMT: still last night's
+  assert.equal(iso(endOfServiceDay(at('2026-11-02T12:00:00Z'))), '2026-11-03T03:00:00.000Z');
+});
+
+/** A tiny GTFS zip (stored, not compressed), built for a test. */
+function gtfsZip(files: Record<string, string>): Buffer {
+  const locals: Buffer[] = [], central: Buffer[] = [];
+  let offset = 0;
+  for (const [name, text] of Object.entries(files)) {
+    const data = Buffer.from(text), n = Buffer.from(name);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(20, 4);
+    lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(data.length, 22); lh.writeUInt16LE(n.length, 26);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(20, 4); ch.writeUInt16LE(20, 6);
+    ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(data.length, 24); ch.writeUInt16LE(n.length, 28); ch.writeUInt32LE(offset, 42);
+    locals.push(lh, n, data); central.push(ch, n);
+    offset += 30 + n.length + data.length;
+  }
+  const cd = Buffer.concat(central);
+  const end = Buffer.alloc(22); end.writeUInt32LE(0x06054b50, 0);
+  end.writeUInt16LE(Object.keys(files).length, 8); end.writeUInt16LE(Object.keys(files).length, 10);
+  end.writeUInt32LE(cd.length, 12); end.writeUInt32LE(offset, 16);
+  return Buffer.concat([...locals, cd, end]);
+}
+
+test('timetable: journeys with one change, earliest arrival, no change too tight, nothing beaten', () => {
+  const ids = ['ADMTN', 'CHORC', 'DCDRA', 'CNLLY', 'TARA', 'MYNTH'];
+  const node = (id: string) => network.nodes[id] as { apiName: string; lat: number; lon: number };
+  const stops = 'stop_id,stop_name,stop_lat,stop_lon\n' + ids.map((id) => `${id},${node(id).apiName},${node(id).lat},${node(id).lon}`).join('\n');
+  // Trains on Friday 23 Oct 2026 (Irish summer time). Kildare-line trains into Connolly; Maynooth trains out.
+  const trips: [string, string, [string, string][]][] = [
+    ['k0', 'P099', [['ADMTN', '07:55'], ['CNLLY', '08:30']]], // too late for the 08:33 (3 min): next is 09:03
+    ['k1', 'P101', [['ADMTN', '08:00'], ['CHORC', '08:08'], ['DCDRA', '08:22'], ['CNLLY', '08:27'], ['TARA', '08:30']]],
+    ['k2', 'P103', [['ADMTN', '08:30'], ['CNLLY', '08:57']]],
+    ['kd', 'P105', [['ADMTN', '08:10'], ['MYNTH', '09:10']]], // direct: not a change
+    ['m0', 'D199', [['CNLLY', '08:29'], ['MYNTH', '08:58']]], // 2 min after k1 reaches Connolly: too tight
+    ['m1', 'D201', [['CNLLY', '08:33'], ['DCDRA', '08:37'], ['MYNTH', '09:05']]],
+    ['m2', 'D203', [['CNLLY', '09:03'], ['MYNTH', '09:35']]],
+  ];
+  const zip = gtfsZip({
+    'stops.txt': stops,
+    'trips.txt': 'route_id,service_id,trip_id,trip_headsign,trip_short_name\n' + trips.map(([id, code, s]) => `r,ALL,${id},${node(s.at(-1)![0]).apiName},${code}`).join('\n'),
+    'stop_times.txt': 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n'
+      + trips.flatMap(([id, , s]) => s.map(([st, hm], k) => `${id},${hm}:00,${hm}:00,${st},${k + 1}`)).join('\n'),
+    'calendar.txt': 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nALL,1,1,1,1,1,1,1,20260101,20261231',
+    'calendar_dates.txt': 'service_id,date,exception_type',
+  });
+  const t = new Timetable(network);
+  t.load(zip);
+  const js = t.connections('ADMTN', 'MYNTH', at('2026-10-23T06:00:00Z'), at('2026-10-23T09:00:00Z'));
+  const clock = (iso: string) => new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Dublin', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+  assert.deepEqual(
+    js.map((j) => [j.legs[0].trainCode, j.via, j.legs[1].trainCode, j.changeMins, clock(j.departs), clock(j.arrives)]),
+    [
+      // k1: the 08:29 leaves Connolly 2 min after it gets in (too tight); the 08:33 also calls at
+      // Drumcondra, but for the same arrival the shorter wait (Connolly, 6 min) wins.
+      ['P101', 'CNLLY', 'D201', 6, '08:00', '09:05'],
+      ['P103', 'CNLLY', 'D203', 6, '08:30', '09:35'],
+    ],
+  );
+  // P099 (07:55, arriving 09:35) is beaten by P101 (leaves later, arrives sooner): not shown.
+  assert.ok(!js.some((j) => j.legs[0].trainCode === 'P099'));
+  const leg = js[0]!.legs[0];
+  assert.deepEqual([leg.from, leg.to, leg.date, leg.destination], ['ADMTN', 'CNLLY', '23 Oct 2026', node('TARA').apiName]);
+});

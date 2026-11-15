@@ -26,12 +26,13 @@ export class TrainTrace {
 
   constructor(private readonly keepMs = 2 * 60 * 60_000, private readonly maxPerTrain = 400) {}
 
-  record(trains: Train[], nowMs: number, via: TraceEntry['via']) {
+  /** `held`: codes of trains missing from this poll but kept on the map for now (see hold.ts). */
+  record(trains: Train[], nowMs: number, via: TraceEntry['via'], held: ReadonlySet<string> = new Set()) {
     const at = new Date(nowMs).toISOString();
     for (const t of trains) {
       const a = t.activity;
       const entry: TraceEntry = {
-        at, via, status: t.status,
+        at, via, status: held.has(t.code.toUpperCase()) ? 'held' : t.status,
         said: t.publicMessage.replace(/\\n/g, ' / '),
         activity: a.kind === 'departed' ? `departed ${a.from} → ${a.next}`
           : a.kind === 'arrived' || a.kind === 'passed' ? `${a.kind} ${a.at} → ${a.next}`
@@ -58,7 +59,7 @@ export class TrainTrace {
     }
     // Trains that dropped out of Irish Rail's feed altogether: note when.
     if (via === 'poll') {
-      const live = new Set(trains.map((t) => t.code.toUpperCase()));
+      const live = new Set(trains.map((t) => t.code.toUpperCase())); // held trains included: they're "held", not "gone"
       for (const [key, list] of this.byTrain) {
         const last = list[list.length - 1]!;
         if (!live.has(key) && last.status !== 'gone') {

@@ -115,7 +115,7 @@ test('non-stop runs carry passing times for the stations skipped', () => {
 
 test('a train Irish Rail stopped reporting is taken off the map once it is well past due', async () => {
   const { retireLostTrain } = await import('./movements.ts');
-  // 13:02 in Dublin; the Rosslare train "left Greystones" at 11:20 and nothing since.
+  // 13:02 in Dublin; the Rosslare train "left Bray" at 11:20 and nothing since.
   const now = Date.parse('2026-10-11T12:02:00Z');
   const stop = (name: string, nodeId: string | null, kind: 'stop' | 'destination', sched: string) => ({
     code: name.slice(0, 5).toUpperCase(), name, order: 0, kind, nodeId, stopType: null, suspect: false,
@@ -123,18 +123,18 @@ test('a train Irish Rail stopped reporting is taken off the map once it is well 
   });
   const train = (since: string) => ({
     code: 'A402', date: '11 Oct 2026', issues: [{ kind: 'stale', message: '' }] as { kind: string; message: string }[], lateMins: 2,
-    activity: { kind: 'departed', from: 'Greystones', next: 'Kilcoole' },
-    position: { fromId: 'GSTNS', toId: 'KCOOL', path: ['GSTNS', 'KCOOL'], moving: true, since },
+    activity: { kind: 'departed', from: 'Bray', next: 'Greystones' },
+    position: { fromId: 'BRAY', toId: 'GSTNS', path: ['BRAY', 'GSTNS'], moving: true, since },
   });
-  const stops = [stop('Kilcoole', 'KCOOL', 'stop', '2026-10-11T10:24:00Z'), stop('Rosslare Europort', null, 'destination', '2026-10-11T12:27:00Z')];
+  const stops = [stop('Greystones', 'GSTNS', 'stop', '2026-10-11T10:24:00Z'), stop('Rosslare Europort', null, 'destination', '2026-10-11T12:27:00Z')];
   const lost = train('2026-10-11T10:20:00Z');
   assert.equal(retireLostTrain(lost as never, stops as never, now), true);
   assert.equal(lost.position, null);
   assert.deepEqual(lost.issues.map((i) => i.kind), ['lost']);
-  assert.match(lost.issues[0]!.message, /since it left Greystones at 11:20/);
-  // Due at Kilcoole 10 minutes ago: just running late, left alone.
+  assert.match(lost.issues[0]!.message, /since it left Bray at 11:20/);
+  // Due at Greystones 10 minutes ago: just running late, left alone.
   const late = train('2026-10-11T11:50:00Z');
-  const soon = [stop('Kilcoole', 'KCOOL', 'stop', '2026-10-11T11:52:00Z')];
+  const soon = [stop('Greystones', 'GSTNS', 'stop', '2026-10-11T11:52:00Z')];
   assert.equal(retireLostTrain(late as never, soon as never, now), false);
   // No timetable: only after an hour of silence.
   assert.equal(retireLostTrain(train('2026-10-11T11:30:00Z') as never, null, now), false);
@@ -248,4 +248,33 @@ test('off-map places are learned from timetables and used for trains whose own t
   const seen = new Map([['north strand junction', T('11:02')]]);
   assert.deepEqual(timingFor(train, stops, seen, (n) => book.locate(n))!.waypoints,
     [{ nodeId: 'DCDRA', next: 'CNLLY', frac: 0.25, at: T('11:02'), actual: true }]);
+});
+
+test('"no recent update" goes by the timetable: a long hop is not stale until overdue at its next stop', async () => {
+  const { judgeStale, STALE_GRACE_MS } = await import('./movements.ts');
+  // Sligo line, 8 Nov: left Edgeworthstown 22 min ago (the feed's 20-min rule flags it), due at Longford in 2 min.
+  const now = Date.parse('2026-11-08T10:20:00Z');
+  const longford = (sched: string, expected: string | null = null) => [{
+    code: 'LFORD', name: 'Longford', order: 5, kind: 'stop', nodeId: 'LFORD', stopType: null, suspect: false,
+    scheduledArrival: sched, scheduledDeparture: sched, expectedArrival: expected, expectedDeparture: null, actualArrival: null, actualDeparture: null,
+  }];
+  const train = (lateMins: number | null = 0) => ({
+    code: 'A905', issues: [{ kind: 'stale', message: 'No update from Irish Rail for 22 min' }] as { kind: string; message: string }[], lateMins,
+    position: { fromId: 'ETOWN', toId: 'LFORD', path: ['ETOWN', 'LFORD'], moving: true, since: '2026-11-08T09:58:00Z' },
+  });
+  const a = train();
+  judgeStale(a as never, longford('2026-11-08T10:22:00Z') as never, now);
+  assert.deepEqual(a.issues, [], 'not due yet: not stale');
+  // Due 3 min ago, running 4 min late by the feed: still within its time.
+  const b = train(4);
+  judgeStale(b as never, longford('2026-11-08T10:17:00Z') as never, now);
+  assert.deepEqual(b.issues, []);
+  // Irish Rail's expected time wins over the timetable.
+  const c = train(0);
+  judgeStale(c as never, longford('2026-11-08T10:00:00Z', '2026-11-08T10:19:00Z') as never, now);
+  assert.deepEqual(c.issues, []);
+  // Overdue by more than the grace: stale stays.
+  const d = train(0);
+  judgeStale(d as never, longford(new Date(now - STALE_GRACE_MS - 60_000).toISOString()) as never, now);
+  assert.deepEqual(d.issues.map((i) => i.kind), ['stale']);
 });

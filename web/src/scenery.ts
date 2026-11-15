@@ -180,11 +180,11 @@ export function renderFurniture(svg: SVGSVGElement, before: Element, lineColours
   const g = el('g', { class: 'furniture', 'aria-hidden': 'true' });
   svg.insertBefore(g, before);
 
-  // The title, as a printed map has it: the name in the jake.ie header's style (Jake McDermott / trains), and a strip of the line
+  // The title, as a printed map has it: the name in the jake.ie header's style (jake.ie / trains), and a strip of the line
   // colours ruled under it.
   const tb = el('g', { class: 'title-block', transform: `translate(${px(TITLE_AT.x)} ${px(TITLE_AT.y)}) scale(2.5)` }, g);
   const title = el('text', { class: 'tb-title', x: 0, y: 40, 'text-anchor': 'middle' }, tb);
-  el('tspan', { class: 'tb-home' }, title).textContent = 'Jake McDermott';
+  el('tspan', { class: 'tb-home' }, title).textContent = 'jake.ie';
   el('tspan', { class: 'tb-sep', dx: 7 }, title).textContent = '/';
   el('tspan', { class: 'tb-here', dx: 7 }, title).textContent = 'trains';
   const strip = el('g', { class: 'tb-strip' }, tb);

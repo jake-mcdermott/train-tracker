@@ -140,14 +140,16 @@ test('a train heading off the map runs to where its line leaves it, then leaves'
   const tracker = new StateTracker();
   const raw = (msg: string) => [{ TrainStatus: 'R', TrainLatitude: '0', TrainLongitude: '0', TrainCode: 'A314', TrainDate: '17 Oct 2026', PublicMessage: 'A314\\n17:05 - Dublin Heuston to Tralee (3 mins late)\\n' + msg, Direction: 'To Tralee' }];
   const t = '2026-10-17T16:10:00.000Z';
-  // Non-stop from Heuston to Ballybrophy (off the map): heads for Portlaoise, where the Cork line leaves the map.
+  // Non-stop from Heuston to Ballybrophy (off the map): heads for the edge past Portlaoise, where the Cork line leaves the map.
   const [a] = normaliseTrains(raw('Departed Dublin Heuston next stop Ballybrophy') as never, tracker, t);
-  assert.deepEqual([a!.position?.fromId, a!.position?.toId, a!.position?.moving], ['HSTON', 'PTLSE', true]);
+  assert.deepEqual([a!.position?.fromId, a!.position?.toId, a!.position?.moving], ['HSTON', 'J_CRK', true]);
   // Galway trains head for the Athlone line's edge.
   const [g] = normaliseTrains([{ ...raw('')[0]!, TrainCode: 'A522', PublicMessage: 'A522\\n16:35 - Dublin Heuston to Galway\\nDeparted Portarlington next stop Tullamore' }] as never, tracker, t);
   assert.equal(g!.position?.toId, 'J_ATH');
-  // Past the edge: off the map.
-  const [b] = normaliseTrains(raw('Departed Portlaoise next stop Ballybrophy') as never, tracker, t);
+  // Leaving Portlaoise for Ballybrophy: out along the Cork line to the edge. Past it: off the map.
+  const [p] = normaliseTrains(raw('Departed Portlaoise next stop Ballybrophy') as never, tracker, t);
+  assert.deepEqual([p!.position?.fromId, p!.position?.toId], ['PTLSE', 'J_CRK']);
+  const [b] = normaliseTrains(raw('Departed Ballybrophy next stop Templemore') as never, tracker, t);
   assert.equal(b!.position, null);
   const [c] = normaliseTrains([{ ...raw('')[0]!, TrainCode: 'A522', PublicMessage: 'A522\\n16:35 - Dublin Heuston to Galway\\nDeparted Tullamore next stop Clara' }] as never, tracker, t);
   assert.equal(c!.position, null);
@@ -191,4 +193,68 @@ test('every train left off the map says why', async () => {
   // Coming in from Tullamore towards Portarlington: along the Athlone line.
   const a803 = trains.find((t) => t.code === 'A803')!;
   assert.deepEqual([a803.position?.fromId, a803.position?.toId], ['J_ATH', 'PTRTN']);
+});
+
+test('junctions and signals are passed, not stopped at', () => {
+  const t = '2026-11-01T10:00:00.000Z';
+  const raw = (msg: string, code = 'P745', route = '09:10 - Maynooth to Dublin Connolly (2 mins late)') =>
+    [{ TrainStatus: 'R', TrainLatitude: '0', TrainLongitude: '0', TrainCode: code, TrainDate: '01 Nov 2026', Direction: 'x', PublicMessage: `${code}\\n${route}\\n${msg}` }] as never;
+  // A signal that isn't on the map, between Drumcondra and Connolly.
+  const tracker = new StateTracker();
+  normaliseTrains(raw('Departed Drumcondra next stop Dublin Connolly'), tracker, t);
+  const [a] = normaliseTrains(raw('Arrived North Strand Junction next stop Dublin Connolly'), tracker, t);
+  assert.deepEqual(a!.activity, { kind: 'passed', at: 'North Strand Junction', next: 'Dublin Connolly' });
+  assert.deepEqual([a!.position?.fromId, a!.position?.toId, a!.position?.moving], ['DCDRA', 'CNLLY', true]);
+  // A junction drawn on the map: moving on from it towards the next stop, never parked there.
+  const [b] = normaliseTrains(raw('Arrived Glasnevin Junction next stop Drumcondra', 'D905', '10:00 - Hazelhatch to Grand Canal Dock'), new StateTracker(), t);
+  assert.equal(b!.activity.kind, 'passed');
+  assert.deepEqual([b!.position?.fromId, b!.position?.toId, b!.position?.moving], ['J_GLN', 'DCDRA', true]);
+  const [c] = normaliseTrains(raw('Departed Glasnevin Junction next stop Drumcondra', 'D906', '10:00 - Hazelhatch to Grand Canal Dock'), new StateTracker(), t);
+  assert.equal(c!.activity.kind, 'passed');
+  assert.equal(c!.position?.moving, true);
+  // Real stations are unchanged.
+  const [d] = normaliseTrains(raw('Arrived Drumcondra next stop Dublin Connolly', 'P746'), new StateTracker(), t);
+  assert.deepEqual([d!.activity.kind, d!.position?.moving], ['arrived', false]);
+});
+
+test('an on-map junction straight after the first station is passed, heading for the next stop (D416)', () => {
+  // D416, 3 Nov: shown waiting at Connolly, then at 17:10
+  // "Arrived North Strand Junction next stop Drumcondra" (was hidden: "Off the map: at North Strand Junction").
+  const d416 = (msg: string, lat = '0', lon = '0') => [{
+    TrainStatus: 'R', TrainLatitude: lat, TrainLongitude: lon, TrainCode: 'D416', TrainDate: '03 Nov 2026', Direction: 'Northbound', PublicMessage: msg,
+  }] as never;
+  const tracker = new StateTracker();
+  const [w] = normaliseTrains(d416('D416\\nDublin Connolly to Hazelhatch\\nExpected Departure 17:08'), tracker, '2026-11-03T17:00:00Z');
+  assert.equal(w!.position?.fromId, 'CNLLY');
+  const [a] = normaliseTrains(d416('D416\\n17:08 - Dublin Connolly to Hazelhatch (0 mins late)\\nArrived North Strand Junction next stop Drumcondra'), tracker, '2026-11-03T17:10:00Z');
+  assert.deepEqual([a!.position?.fromId, a!.position?.toId, a!.position?.moving], ['CNLLY', 'DCDRA', true]);
+  assert.deepEqual(a!.activity, { kind: 'passed', at: 'North Strand Junction', next: 'Drumcondra' });
+  // Not seen waiting (the server had just started): Irish Rail's position, still Connolly's, says where it came from.
+  const [b] = normaliseTrains(d416('D416\\n17:08 - Dublin Connolly to Hazelhatch (0 mins late)\\nArrived North Strand Junction next stop Drumcondra', '53.3531', '-6.24591'), new StateTracker(), '2026-11-03T17:10:00Z');
+  assert.deepEqual([b!.position?.fromId, b!.position?.toId], ['CNLLY', 'DCDRA']);
+});
+
+test('timing points just off the map: the train keeps moving towards its next stop on the map', async () => {
+  const { hiddenReason } = await import('./trains.ts');
+  const train = (code: string, msg: string) => [{
+    TrainStatus: 'R', TrainLatitude: '0', TrainLongitude: '0', TrainCode: code, TrainDate: '03 Nov 2026', Direction: 'x', PublicMessage: msg,
+  }] as never;
+  const at = '2026-11-03T12:00:00Z';
+  // D204, out of Heuston: "Departed Inchicore Advance Starter next stop Park West and Cherry Orchard" (was "Couldn't place it").
+  const t1 = new StateTracker();
+  normaliseTrains(train('D204', 'D204\\nDublin Heuston to Portlaoise\\nExpected Departure 12:05'), t1, at);
+  const [d] = normaliseTrains(train('D204', 'D204\\n12:05 - Dublin Heuston to Portlaoise (0 mins late)\\nDeparted Inchicore Advance Starter next stop Park West and Cherry Orchard'), t1, '2026-11-03T12:07:00Z');
+  assert.deepEqual([d!.position?.fromId, d!.position?.toId, d!.position?.moving], ['HSTON', 'CHORC', true]);
+  assert.equal(hiddenReason(d!), null);
+  // A221, in from Cork: "Departed Lisduff next stop Portlaoise" (was "Couldn't place it"). In from the map's edge.
+  const [a] = normaliseTrains(train('A221', 'A221\\n10:25 - Cork to Dublin Heuston (3 mins late)\\nDeparted Lisduff next stop Portlaoise'), new StateTracker(), at);
+  assert.deepEqual([a!.position?.fromId, a!.position?.toId, a!.position?.moving], ['J_CRK', 'PTLSE', true]);
+  // Any other unknown signal on the way in from Cork works the same way.
+  const [x] = normaliseTrains(train('A221', 'A221\\n10:25 - Cork to Dublin Heuston (3 mins late)\\nDeparted LS999 next stop Portlaoise'), new StateTracker(), at);
+  assert.deepEqual([x!.position?.fromId, x!.position?.toId], ['J_CRK', 'PTLSE']);
+  // A312, Heuston → Tralee non-stop through the map: "Departed Inchicore Advance Starter next stop Ballybrophy". Runs out to the edge.
+  const t3 = new StateTracker();
+  normaliseTrains(train('A312', 'A312\\nDublin Heuston to Tralee\\nExpected Departure 11:55'), t3, '2026-11-03T11:50:00Z');
+  const [r] = normaliseTrains(train('A312', 'A312\\n11:55 - Dublin Heuston to Tralee (0 mins late)\\nDeparted Inchicore Advance Starter next stop Ballybrophy'), t3, '2026-11-03T11:58:00Z');
+  assert.deepEqual([r!.position?.fromId, r!.position?.toId, r!.position?.moving], ['HSTON', 'J_CRK', true]);
 });

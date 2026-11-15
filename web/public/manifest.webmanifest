@@ -1,7 +1,7 @@
 {
   "id": "/trains",
-  "name": "Jake McDermott / trains",
-  "short_name": "trains",
+  "name": "jake.ie/trains",
+  "short_name": "jake.ie/trains",
   "description": "Every DART, commuter and intercity train around Dublin and out to Sligo, live on one map.",
   "start_url": "/trains",
   "scope": "/trains",

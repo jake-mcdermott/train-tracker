@@ -20,11 +20,38 @@ export const SETTLE_MS = 3 * 60_000;
 export const VANISHED_MS = 20 * 60_000;
 /** Movements fetches for recording, at most one per this interval (on top of the map's own). */
 export const FETCH_GAP_MS = 1_500;
+/**
+ * A train that dropped out of the feed (long-distance trains often do, where live
+ * coverage is weak) is recorded once it's had time to finish: this long after its
+ * scheduled arrival at its last stop. Irish Rail often fills in the times later.
+ */
+export const ARRIVAL_GRACE_MS = 30 * 60_000;
+/** Routes need at least this many trains before they're compared. */
+export const MIN_ROUTE_TRAINS = 10;
+/** Stretches between stations (and stations' stops) need at least this many trains to be compared. */
+export const MIN_SEGMENT_TRAINS = 20;
 /** Give up on a train whose movements can't be fetched after this many tries. */
 const MAX_TRIES = 4;
 
 /** Warnings that mean Irish Rail's record of the run can't be trusted for lateness. */
 const UNTRUSTED = new Set(['before-schedule', 'ahead-of-timetable']);
+
+/**
+ * On time, as Irish Rail and the NTA define it: within 5 minutes for DART and
+ * commuter, 10 for intercity (https://www.irishrail.ie/en-ie/about-us/train-punctuality-reliability-performance).
+ * No seconds are given, so 5:00 is on time and 5:01 isn't; `nearMiss` counts the minute after.
+ */
+export const ON_TIME_SECS = { intercity: 600, other: 300 };
+const onTimeLimit = (service: string) => (service === 'intercity' ? ON_TIME_SECS.intercity : ON_TIME_SECS.other);
+/**
+ * Two stricter yardsticks, for comparison, the same for every kind of train:
+ * Switzerland (SBB): on time if less than 3 minutes late
+ * (https://company.sbb.ch/en/company/responsibility/customers/punctuality.html);
+ * Japan: delayed if more than 1 minute behind, so on time up to 1:00 late
+ * (JR Central publishes average delay per train, which `avgLateMin` matches).
+ */
+export const SWISS_LIMIT_SECS = 180; // under this
+export const JAPAN_LIMIT_SECS = 60; // up to and including this
 
 export interface RecorderDeps {
   /** The train's stop-by-stop record, or null if Irish Rail has none (yet). `trainDate` is Irish Rail's own ("26 Oct 2026"). */
@@ -59,24 +86,183 @@ export interface RecorderStatus {
   lastError: string | null;
 }
 
-export interface StatsRow { trains: number; onTimePct: number | null; avgLateMin: number | null; worstLateMin: number | null }
+/**
+ * Punctuality of a group of trains at their last stop. Early counts as 0 late
+ * for the averages. `p90LateMin`: 1 in 10 trains was at least this late.
+ */
+export interface StatsRow {
+  trains: number;
+  /** On time by Irish Rail's rule (5 min DART and commuter, 10 min intercity). */
+  onTimePct: number | null;
+  /** On time by the Swiss rule: less than 3 minutes late. */
+  swissPct: number | null;
+  /** On time by the Japanese rule: no more than 1 minute late. */
+  japanPct: number | null;
+  avgLateMin: number | null;
+  medianLateMin: number | null;
+  p90LateMin: number | null;
+  worstLateMin: number | null;
+  /** Late by under a minute more than on time allows (5:01–5:59, 10:01–10:59): how much the definition's edge matters. */
+  nearMiss: number;
+}
+/**
+ * Punctuality at every station a group of trains called at (not just the last),
+ * as Britain's "On Time" counts it: each station arrival is one reading, so a
+ * train's final stop is one stop among many. Origins and timing points don't count.
+ */
+export type StationsRow = Omit<StatsRow, 'trains' | 'worstLateMin' | 'nearMiss'> & { stops: number; trains: number };
+/**
+ * Delay gained between two stations next to each other on a run: lateness
+ * leaving the second (arriving, if it's the last stop) minus lateness leaving
+ * the first, so a stretch includes the stop at its far end. Leaving, not
+ * arriving, because trains often reach a station early and wait for time,
+ * which isn't delay. Negative: time made up. `lostMin`: minutes lost there by all trains together (gains
+ * only), which ranks the stretches that cost passengers most.
+ */
+export interface SegmentRow {
+  from: string; to: string;
+  /** Map station ids, when on the map (for drawing it). */
+  fromNode: string | null; toNode: string | null;
+  trains: number;
+  avgGainMin: number; medianGainMin: number; p90GainMin: number;
+  lostMin: number;
+  /** Trains that lost a minute or more here, %. */
+  lostSharePct: number;
+}
+/**
+ * Delay gained standing at a station: departure lateness minus arrival
+ * lateness, counting an early arrival as on time (waiting for time isn't
+ * delay). Irish Rail's arrival times tend to come a little before the train
+ * stops, so this runs high everywhere: compare stations with each other.
+ */
+export type DwellRow = Omit<SegmentRow, 'from' | 'to' | 'fromNode' | 'toNode'> & { station: string; node: string | null };
+export interface SegmentsSummary {
+  minTrains: number;
+  /** Most minutes lost in all, most first: where delay costs most. */
+  worst: SegmentRow[];
+  /** Most lost per train, most first. */
+  worstAverage: SegmentRow[];
+  /** Where trains make up the most time per train (slack in the timetable), most first. */
+  recovery: SegmentRow[];
+  /** Stations where standing time adds the most delay in all. */
+  dwell: DwellRow[];
+}
+/** One station on a run, for working out the stretches between stations. */
+export interface RunStop {
+  name: string; node: string | null;
+  arrLate: number | null; depLate: number | null;
+}
+
+/**
+ * Delay gained between consecutive stations and at each station, over many runs
+ * (each a list of its stations in order, with usable times). A stretch only
+ * counts where both its stations have a time: no joining across a gap.
+ */
+export function segmentStats(runs: RunStop[][], minTrains = MIN_SEGMENT_TRAINS): SegmentsSummary {
+  const r1 = (x: number) => Math.round(x * 10) / 10;
+  const seg = new Map<string, { from: RunStop; to: RunStop; gains: number[] }>();
+  const dwell = new Map<string, { at: RunStop; gains: number[] }>();
+  for (const run of runs) {
+    for (let i = 0; i < run.length; i++) {
+      const a = run[i]!;
+      // Standing at a station: between its arrival and departure.
+      if (i > 0 && i < run.length - 1 && a.arrLate != null && a.depLate != null) {
+        const d = dwell.get(a.name) ?? { at: a, gains: [] };
+        d.gains.push(a.depLate - Math.max(a.arrLate, 0));
+        dwell.set(a.name, d);
+      }
+      const b = run[i + 1];
+      if (!b) continue;
+      const last = i + 1 === run.length - 1;
+      const leave = a.depLate ?? a.arrLate, reach = last ? (b.arrLate ?? b.depLate) : (b.depLate ?? b.arrLate);
+      if (leave == null || reach == null) continue;
+      const k = `${a.name}|${b.name}`;
+      const e = seg.get(k) ?? { from: a, to: b, gains: [] };
+      e.gains.push(reach - leave);
+      seg.set(k, e);
+    }
+  }
+  const figures = (gains: number[]) => {
+    const g = [...gains].sort((x, y) => x - y);
+    const at = (q: number) => g[Math.min(g.length - 1, Math.max(0, Math.ceil(q * g.length) - 1))]!;
+    const mid = g.length % 2 ? g[(g.length - 1) / 2]! : (g[g.length / 2 - 1]! + g[g.length / 2]!) / 2;
+    return {
+      trains: g.length,
+      avgGainMin: r1(g.reduce((s, x) => s + x, 0) / g.length / 60),
+      medianGainMin: r1(mid / 60),
+      p90GainMin: r1(at(0.9) / 60),
+      lostMin: Math.round(g.reduce((s, x) => s + Math.max(x, 0), 0) / 60),
+      lostSharePct: r1((100 * g.filter((x) => x >= 60).length) / g.length),
+    };
+  };
+  const segs = [...seg.values()].filter((e) => e.gains.length >= minTrains)
+    .map((e) => ({ from: e.from.name, to: e.to.name, fromNode: e.from.node, toNode: e.to.node, ...figures(e.gains) }));
+  const dwells = [...dwell.values()].filter((e) => e.gains.length >= minTrains)
+    .map((e) => ({ station: e.at.name, node: e.at.node, ...figures(e.gains) }));
+  return {
+    minTrains,
+    worst: [...segs].sort((a, b) => b.lostMin - a.lostMin).slice(0, 20),
+    worstAverage: [...segs].sort((a, b) => b.avgGainMin - a.avgGainMin).slice(0, 15),
+    recovery: [...segs].filter((x) => x.avgGainMin < 0).sort((a, b) => a.avgGainMin - b.avgGainMin).slice(0, 10),
+    dwell: dwells.sort((a, b) => b.lostMin - a.lostMin).slice(0, 15),
+  };
+}
+
 export interface RecentJourney {
   date: string; code: string; service: string; origin: string | null; destination: string | null;
   originTime: string | null; outcome: string; trusted: number; lateMin: number | null;
+  /** Where `lateMin` was measured, when it isn't the last stop (no arrival time there): "Kildare". */
+  measuredAt: string | null;
+}
+/** Excluded trains with the same destination and outcome. */
+export interface ExcludedGroup {
+  destination: string | null;
+  outcome: string;
+  total: number;
+  untrusted: number;
+  noArrival: number;
 }
 export interface StatsSummary {
   days: number;
   since: string;
   /** Journeys saved in the window. */
   recorded: number;
-  /** Of those, the ones that count (trusted, with a real arrival at their last stop). */
+  /**
+   * Of those, the ones that count: trusted, with a real time at their last
+   * stop, or failing that at the last station they have one for.
+   */
   counted: number;
-  excluded: number;
+  /** Of the counted, how many were measured short of their last stop ("measured at Kildare"). */
+  measuredEarlier: number;
+  /**
+   * Left out: `untrusted` (another train tracked under the code), `noArrival`
+   * (no actual time at any station after its first). By destination and outcome, most first.
+   */
+  excluded: {
+    total: number; untrusted: number; noArrival: number;
+    /** Why, in detail: another train tracked under the code; an early "running" report and times that don't hold up; no usable time. */
+    byReason: { aheadOfTimetable: number; beforeSchedule: number; noArrival: number };
+    byDestination: ExcludedGroup[];
+  };
+  /** Flagged "before-schedule" (usually the empty train moved early), but its recorded times hold up: counted. */
+  trustedByTimes: number;
+  /** Dropped out of the feed with a whole-minute arrival at the last stop (Irish Rail's estimate, not a reading): measured earlier instead. */
+  estimatedArrivals: number;
+  /** On time, as Irish Rail defines it (NTA): within 5 min for DART and commuter, 10 min for intercity, at the last stop. */
+  onTimeRule: { dartCommuterMin: number; intercityMin: number };
+  /** The three yardsticks every figure is given by: Irish Rail's, Switzerland's and Japan's. */
+  onTimeRules: { irish: { dartCommuterMin: number; intercityMin: number }; swiss: { underMin: number }; japan: { withinMin: number } };
+  /** Trains still to be recorded: dropped out of the feed, waiting until they should have arrived. */
+  pending: number;
   overall: StatsRow;
   byService: (StatsRow & { service: string })[];
-  /** Routes with at least 3 trains, latest on average first. */
-  worstRoutes: (StatsRow & { origin: string; destination: string })[];
-  /** The 25 most recently saved trains, with lateness at their last stop. */
+  /** Routes with at least MIN_ROUTE_TRAINS trains, least punctual first (with their punctuality at every station). */
+  byRoute: (StatsRow & { origin: string; destination: string; stations: StationsRow })[];
+  /** Punctuality at every station the counted trains called at, overall and by service. */
+  stations: { overall: StationsRow; byService: (StationsRow & { service: string })[] };
+  /** Where the counted trains gained (or made up) delay: between stations, and standing at them. */
+  segments: SegmentsSummary;
+  /** The 25 most recently saved trains, with lateness at their last stop (or where it was measured). */
   recent: RecentJourney[];
 }
 
@@ -89,8 +275,89 @@ export function isoDate(trainDate: string): string | null {
   return `${m[3]}-${String(mon + 1).padStart(2, '0')}-${m[1]!.padStart(2, '0')}`;
 }
 
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+/** "2026-10-26" → "26 Oct 2026" (Irish Rail's TrainDate). */
+export const trainDateOf = (iso: string) => `${iso.slice(8, 10)} ${MON[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
+
+/** Punctuality figures for a list of lateness values at the last stop (seconds) and their services. */
+function statsOf(rows: { service: string; late: number }[]): StatsRow {
+  if (!rows.length) return { trains: 0, onTimePct: null, swissPct: null, japanPct: null, avgLateMin: null, medianLateMin: null, p90LateMin: null, worstLateMin: null, nearMiss: 0 };
+  const r1 = (x: number) => Math.round(x * 10) / 10;
+  const pct = (n: number) => r1((100 * n) / rows.length);
+  const onTime = rows.filter((r) => r.late <= onTimeLimit(r.service)).length;
+  const nearMiss = rows.filter((r) => r.late > onTimeLimit(r.service) && r.late < onTimeLimit(r.service) + 60).length;
+  const late = rows.map((r) => Math.max(r.late, 0) / 60).sort((a, b) => a - b);
+  const rank = (q: number) => late[Math.min(late.length - 1, Math.ceil(q * late.length) - 1)]!;
+  const mid = late.length % 2 ? late[(late.length - 1) / 2]! : (late[late.length / 2 - 1]! + late[late.length / 2]!) / 2;
+  return {
+    trains: rows.length,
+    onTimePct: pct(onTime),
+    swissPct: pct(rows.filter((r) => r.late < SWISS_LIMIT_SECS).length),
+    japanPct: pct(rows.filter((r) => r.late <= JAPAN_LIMIT_SECS).length),
+    avgLateMin: r1(late.reduce((a, b) => a + b, 0) / late.length),
+    medianLateMin: r1(mid),
+    p90LateMin: r1(rank(0.9)),
+    worstLateMin: Math.round(Math.max(...rows.map((r) => r.late)) / 60),
+    nearMiss,
+  };
+}
+
+/** The same figures over station arrivals (each row one station), for `trains` trains. */
+function stationsOf(rows: { service: string; late: number }[], trains: number): StationsRow {
+  const r = statsOf(rows);
+  return {
+    stops: r.trains, trains, onTimePct: r.onTimePct, swissPct: r.swissPct, japanPct: r.japanPct,
+    avgLateMin: r.avgLateMin, medianLateMin: r.medianLateMin, p90LateMin: r.p90LateMin,
+  };
+}
+
 const secs = (iso: string | null) => (iso ? Math.round(Date.parse(iso) / 1000) : null);
 const lateness = (actual: number | null, sched: number | null) => (actual != null && sched != null ? actual - sched : null);
+
+/** The rows of stops belonging to journey `j`. */
+const OF_J = (a: string) => `${a}.date = j.date AND ${a}.code = j.code`;
+
+/**
+ * Stop `s` is a vanished train's arrival at its last stop given to the whole
+ * minute while its other times have seconds: taken as Irish Rail's estimate,
+ * filled in for a train it never closed off, not a reading (7 Nov, into
+ * Heuston: P209 −5, A505 −5, A403 −3… all whole minutes, against measured
+ * arrivals like 2.2 or 11.1). Real readings come in 6-second steps, so about
+ * 1 in 10 land on :00 by chance; those just fall back to the stop before. 1 or 0.
+ */
+const ESTIMATED = (st: string) => `coalesce(j.outcome = 'vanished' AND ${st}.kind = 'destination' AND ${st}.act_arr % 60 = 0
+  AND EXISTS (SELECT 1 FROM stops o WHERE ${OF_J('o')} AND o.seq < ${st}.seq AND (o.act_arr % 60 != 0 OR o.act_dep % 60 != 0)), 0)`;
+
+/**
+ * SQL for a journey's (`j`) lateness in seconds and where it was measured: at
+ * its last stop if it has an actual time there (place null), else at the last
+ * station after its first with one (place: that station's name). Timing points,
+ * suspect times and estimated arrivals don't count. Both null: nothing to go on.
+ */
+const MEASURED = (late: string, place: string) => {
+  const last = (col: string) => `(SELECT ${col} FROM stops s WHERE ${OF_J('s')}
+      AND s.kind IN ('stop', 'destination') AND coalesce(s.suspect, 0) = 0 AND coalesce(s.arr_late, s.dep_late) IS NOT NULL
+      AND NOT ${ESTIMATED('s')}
+      ORDER BY s.seq DESC LIMIT 1)`;
+  return `${last('coalesce(s.arr_late, s.dep_late)')} AS ${late}, ${last("CASE WHEN s.kind = 'destination' THEN NULL ELSE s.name END")} AS ${place}`;
+};
+
+/** Where journey `j` was going: as Irish Rail's message said, else its last stop's name. */
+const DESTINATION = `coalesce(j.destination, (SELECT s.name FROM stops s WHERE ${OF_J('s')} ORDER BY s.seq DESC LIMIT 1))`;
+
+/**
+ * 1 when journey `j`'s record can be used. Trusted ones can. "ahead-of-timetable"
+ * (another train tracked under the code) can't. "before-schedule" (usually the
+ * empty train moved before it was due) can, if the recorded times hold up: no
+ * suspect stops, left its first station between 1 min early and 90 min late,
+ * and every time in order.
+ */
+const USABLE = `CASE WHEN j.trusted = 1 THEN 1
+  WHEN instr(',' || j.issues || ',', ',ahead-of-timetable,') > 0 THEN 0
+  ELSE (NOT EXISTS (SELECT 1 FROM stops x WHERE ${OF_J('x')} AND coalesce(x.suspect, 0) = 1)
+    AND EXISTS (SELECT 1 FROM stops x WHERE ${OF_J('x')} AND x.kind = 'origin' AND x.dep_late BETWEEN -60 AND 5400)
+    AND NOT EXISTS (SELECT 1 FROM stops a JOIN stops b ON b.date = a.date AND b.code = a.code AND b.seq > a.seq
+      WHERE ${OF_J('a')} AND coalesce(b.act_arr, b.act_dep) < coalesce(a.act_dep, a.act_arr))) END`;
 
 export class Recorder {
   private readonly db: DatabaseSync;
@@ -139,7 +406,51 @@ export class Recorder {
       CREATE INDEX IF NOT EXISTS stops_by_place ON stops (loc_code, sched_dep);
       CREATE INDEX IF NOT EXISTS stops_by_time ON stops (sched_arr);
       CREATE INDEX IF NOT EXISTS journeys_by_time ON journeys (recorded_at);
+      -- Trains that dropped out of the feed, waiting until they should have arrived
+      -- (kept here so a restart doesn't lose them).
+      CREATE TABLE IF NOT EXISTS pending (
+        date        TEXT NOT NULL,
+        code        TEXT NOT NULL,
+        train_date  TEXT NOT NULL,
+        service     TEXT NOT NULL,
+        origin      TEXT,
+        destination TEXT,
+        origin_time TEXT,
+        issues      TEXT NOT NULL,
+        next_try    INTEGER NOT NULL,  -- ms
+        PRIMARY KEY (date, code)
+      ) WITHOUT ROWID;
     `);
+    type Row = { date: string; code: string; train_date: string; service: Train['service']; origin: string | null; destination: string | null; origin_time: string | null; issues: string; next_try: number };
+    for (const r of this.db.prepare('SELECT * FROM pending').all() as unknown as Row[]) {
+      this.followed.set(`${r.date}|${r.code}`, {
+        code: r.code, date: r.date, trainDate: r.train_date, service: r.service, origin: r.origin, destination: r.destination,
+        originTime: r.origin_time, issues: new Set(r.issues ? r.issues.split(',') : []), lastSeen: 0, terminatedAt: -1, tries: 0, nextTry: Number(r.next_try),
+      });
+    }
+  }
+
+  /**
+   * Trains recorded as "vanished" with no arrival at their last stop in the last
+   * day: look again (Irish Rail often fills the times in afterwards). Before the
+   * wait for vanished trains existed, long-distance ones were saved too soon.
+   */
+  recheckVanished(nowMs = Date.now()): number {
+    type Row = { date: string; code: string; service: Train['service']; origin: string | null; destination: string | null; origin_time: string | null; issues: string };
+    const rows = this.db.prepare(`SELECT j.date, j.code, j.service, j.origin, j.destination, j.origin_time, j.issues
+      FROM journeys j LEFT JOIN stops s ON s.date = j.date AND s.code = j.code AND s.kind = 'destination'
+      WHERE j.outcome = 'vanished' AND s.act_arr IS NULL AND j.recorded_at > ?
+        -- saved before it could have arrived (not ones already looked at after their arrival time)
+        AND (s.sched_arr IS NULL OR j.recorded_at < s.sched_arr + ?)`).all(Math.round(nowMs / 1000) - 86400, ARRIVAL_GRACE_MS / 1000) as unknown as Row[];
+    for (const r of rows) {
+      const key = `${r.date}|${r.code}`;
+      if (this.followed.has(key)) continue;
+      this.followed.set(key, {
+        code: r.code, date: r.date, trainDate: trainDateOf(r.date), service: r.service, origin: r.origin, destination: r.destination,
+        originTime: r.origin_time, issues: new Set(r.issues ? r.issues.split(',') : []), lastSeen: 0, terminatedAt: -1, tries: 0, nextTry: 0,
+      });
+    }
+    return rows.length;
   }
 
   /** Follow every train in this poll; note the ones that have finished. */
@@ -162,6 +473,8 @@ export class Recorder {
         this.followed.set(key, f);
       }
       f.lastSeen = nowMs;
+      // Back in the feed after dropping out: carry on following it.
+      if (f.terminatedAt === -1 && t.status !== 'T') { f.terminatedAt = null; f.nextTry = 0; this.unpend(key); }
       f.origin ??= t.origin;
       f.destination ??= t.destination;
       f.originTime ??= t.originTime;
@@ -190,8 +503,18 @@ export class Recorder {
         try {
           const stops = await this.deps.fetchStops(f.code, f.trainDate);
           if (stops && stops.length) {
-            this.save(f, stops, f.terminatedAt === -1 ? 'vanished' : 'terminated', Date.now());
-            this.followed.delete(key);
+            // Dropped out of the feed before it should have finished: wait until it
+            // has had time to arrive (plus a margin), then look again.
+            const end = stops[stops.length - 1]!;
+            const due = Date.parse(end.expectedArrival ?? end.scheduledArrival ?? '');
+            if (f.terminatedAt === -1 && !end.actualArrival && Number.isFinite(due) && nowMs < due + ARRIVAL_GRACE_MS) {
+              f.nextTry = due + ARRIVAL_GRACE_MS;
+              this.pend(f);
+            } else {
+              this.save(f, stops, f.terminatedAt === -1 ? 'vanished' : 'terminated', Date.now());
+              this.followed.delete(key);
+              this.unpend(key);
+            }
           } else this.retry(f, key, 'no movements', nowMs);
         } catch (err) {
           this.retry(f, key, (err as Error).message, nowMs);
@@ -209,7 +532,18 @@ export class Recorder {
     if (f.tries >= MAX_TRIES) {
       this.deps.log?.warn({ train: f.code, date: f.date, why }, 'recorder: giving up on train');
       this.followed.delete(key);
+      this.unpend(key);
     } else f.nextTry = nowMs + f.tries * 5 * 60_000;
+  }
+
+  private pend(f: Followed) {
+    this.db.prepare(`INSERT OR REPLACE INTO pending (date, code, train_date, service, origin, destination, origin_time, issues, next_try)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`).run(f.date, f.code, f.trainDate, f.service, f.origin, f.destination, f.originTime, [...f.issues].sort().join(','), f.nextTry);
+  }
+
+  private unpend(key: string) {
+    const [date, code] = key.split('|');
+    this.db.prepare('DELETE FROM pending WHERE date = ? AND code = ?').run(date!, code!);
   }
 
   private isRecorded(date: string, code: string): boolean {
@@ -228,7 +562,9 @@ export class Recorder {
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
     this.db.exec('BEGIN');
     try {
-      journey.run(f.date, f.code, f.service, f.origin, f.destination, f.originTime, outcome, issues.join(','), trusted, stops.length, Math.round(nowMs / 1000));
+      // Recorded again (a vanished train looked at later): its new stop list replaces the old one.
+      this.db.prepare('DELETE FROM stops WHERE date = ? AND code = ?').run(f.date, f.code);
+      journey.run(f.date, f.code, f.service, f.origin, f.destination ?? stops.at(-1)?.name ?? null, f.originTime, outcome, issues.join(','), trusted, stops.length, Math.round(nowMs / 1000));
       for (const s of stops) {
         const sa = secs(s.scheduledArrival), sd = secs(s.scheduledDeparture);
         const aa = secs(s.actualArrival), ad = secs(s.actualDeparture);
@@ -260,35 +596,117 @@ export class Recorder {
   /**
    * Early stats over the last `days` days: punctuality at each train's final
    * stop, by Irish Rail's own definition (on time = within 5 min for DART and
-   * commuter, 10 min for intercity). Only trusted journeys with a real arrival
-   * time count; the rest are reported as `excluded`.
+   * commuter, 10 min for intercity), and beside it by Switzerland's (under 3
+   * min) and Japan's (1 min). Then the same at every station the trains called
+   * at (`stations`), so a train's last stop is one among many. Only trusted journeys count. With no
+   * arrival time at the last stop (mostly trains that dropped out of the feed,
+   * often into Heuston), lateness is taken at the last station with an actual
+   * time, and labelled with it. The rest are reported as `excluded`.
    */
   summary(days = 60, nowMs = Date.now()): StatsSummary {
     const since = new Date(nowMs - days * 86_400_000).toISOString().slice(0, 10);
-    const base = `FROM journeys j JOIN stops s ON s.date = j.date AND s.code = j.code AND s.kind = 'destination'
-      WHERE j.date >= ? AND j.trusted = 1 AND s.suspect = 0 AND s.arr_late IS NOT NULL`;
-    const limit = `(CASE WHEN j.service = 'intercity' THEN 600 ELSE 300 END)`;
-    const agg = `count(*) AS trains,
-      round(100.0 * sum(s.arr_late <= ${limit}) / count(*), 1) AS onTimePct,
-      round(avg(max(s.arr_late, 0)) / 60.0, 1) AS avgLateMin,
-      round(max(s.arr_late) / 60.0, 0) AS worstLateMin`;
-    const all = this.db.prepare(`SELECT count(*) AS n FROM journeys WHERE date >= ?`).get(since) as { n: number };
-    const overall = this.db.prepare(`SELECT ${agg} ${base}`).get(since) as unknown as StatsRow;
+    type Row = {
+      date: string; code: string;
+      service: string; origin: string | null; destination: string | null; outcome: string; trusted: number; issues: string;
+      usable: number; estimated: number; late: number | null; at: string | null;
+    };
+    const rows = this.db.prepare(`SELECT j.date, j.code, j.service, j.origin, ${DESTINATION} AS destination, j.outcome, j.trusted, j.issues,
+        ${USABLE} AS usable, EXISTS (SELECT 1 FROM stops e WHERE ${OF_J('e')} AND ${ESTIMATED('e')}) AS estimated, ${MEASURED('late', 'at')}
+      FROM journeys j WHERE j.date >= ?`).all(since) as unknown as Row[];
+    const counted = rows.filter((r) => r.usable === 1 && r.late != null) as (Row & { late: number })[];
+    const ahead = (r: Row) => r.issues.split(',').includes('ahead-of-timetable');
+    const unusable = rows.filter((r) => r.usable !== 1);
+    const untrusted = unusable.length;
+    const group = <K extends string>(by: (r: Row) => K) => {
+      const m = new Map<K, (Row & { late: number })[]>();
+      for (const r of counted) m.set(by(r), [...(m.get(by(r)) ?? []), r]);
+      return m;
+    };
+    const routeOf = (r: Row) => `${r.origin ?? ''}|${r.destination ?? ''}`;
+    // Every station arrival of the counted trains (not their first station, not
+    // timing points, not suspect or estimated times), with its train's service and route.
+    const countedBy = new Map(counted.map((r) => [`${r.date}|${r.code}`, r]));
+    type StopRow = { date: string; code: string; late: number };
+    const stationRows = (this.db.prepare(`SELECT s.date, s.code, coalesce(s.arr_late, s.dep_late) AS late
+        FROM stops s JOIN journeys j ON j.date = s.date AND j.code = s.code
+        WHERE j.date >= ? AND s.kind IN ('stop', 'destination') AND coalesce(s.suspect, 0) = 0
+          AND coalesce(s.arr_late, s.dep_late) IS NOT NULL AND NOT ${ESTIMATED('s')}`).all(since) as unknown as StopRow[])
+      .flatMap((st) => { const j = countedBy.get(`${st.date}|${st.code}`); return j ? [{ service: j.service, route: routeOf(j), key: `${st.date}|${st.code}`, late: Number(st.late) }] : []; });
+    const stationsBy = (keep: (r: (typeof stationRows)[number]) => boolean) => {
+      const rs = stationRows.filter(keep);
+      return stationsOf(rs, new Set(rs.map((r) => r.key)).size);
+    };
+    // Each counted train's stations in order (its first station too, for leaving it;
+    // not timing points), with usable arrival and departure lateness.
+    type RunRow = { date: string; code: string; name: string; node_id: string | null; arr_late: number | null; dep_late: number | null; bad: number };
+    const runs = new Map<string, RunStop[]>();
+    for (const r of this.db.prepare(`SELECT s.date, s.code, s.name, s.node_id, s.arr_late, s.dep_late,
+          (coalesce(s.suspect, 0) = 1 OR ${ESTIMATED('s')}) AS bad
+        FROM stops s JOIN journeys j ON j.date = s.date AND j.code = s.code
+        WHERE j.date >= ? AND s.kind IN ('origin', 'stop', 'destination')
+        ORDER BY s.date, s.code, s.seq`).all(since) as unknown as RunRow[]) {
+      const key = `${r.date}|${r.code}`;
+      if (!countedBy.has(key)) continue;
+      const list = runs.get(key) ?? [];
+      list.push(r.bad ? { name: r.name, node: r.node_id, arrLate: null, depLate: null }
+        : { name: r.name, node: r.node_id, arrLate: r.arr_late == null ? null : Number(r.arr_late), depLate: r.dep_late == null ? null : Number(r.dep_late) });
+      runs.set(key, list);
+    }
+    const byService = [...group((r) => r.service)].map(([service, rs]) => ({ service, ...statsOf(rs) })).sort((a, b) => b.trains - a.trains);
+    const byRoute = [...group(routeOf)]
+      .filter(([, rs]) => rs.length >= MIN_ROUTE_TRAINS)
+      .map(([k, rs]) => { const [origin, destination] = k.split('|') as [string, string]; return { origin, destination, ...statsOf(rs), stations: stationsBy((st) => st.route === k) }; })
+      .sort((a, b) => (a.onTimePct ?? 0) - (b.onTimePct ?? 0) || (b.p90LateMin ?? 0) - (a.p90LateMin ?? 0))
+      .slice(0, 15);
+    // Why trains were left out, by where they were going and how they ended.
+    const left = new Map<string, ExcludedGroup>();
+    for (const r of rows) {
+      if (r.usable === 1 && r.late != null) continue;
+      const k = `${r.destination ?? ''}|${r.outcome}`;
+      const g = left.get(k) ?? { destination: r.destination, outcome: r.outcome, total: 0, untrusted: 0, noArrival: 0 };
+      g.total++;
+      if (r.usable !== 1) g.untrusted++; else g.noArrival++;
+      left.set(k, g);
+    }
+    const byDestination = [...left.values()].sort((a, b) => b.total - a.total || (a.destination ?? '').localeCompare(b.destination ?? ''));
     return {
       days,
       since,
-      recorded: Number(all.n),
-      counted: Number(overall.trains),
-      excluded: Number(all.n) - Number(overall.trains),
-      overall,
-      byService: this.db.prepare(`SELECT j.service AS service, ${agg} ${base} GROUP BY j.service ORDER BY trains DESC`).all(since) as unknown as (StatsRow & { service: string })[],
-      worstRoutes: this.db.prepare(`SELECT j.origin AS origin, j.destination AS destination, ${agg} ${base}
-        GROUP BY j.origin, j.destination HAVING count(*) >= 3 ORDER BY avgLateMin DESC LIMIT 10`).all(since) as unknown as (StatsRow & { origin: string; destination: string })[],
-      recent: this.db.prepare(`SELECT j.date AS date, j.code AS code, j.service AS service, j.origin AS origin, j.destination AS destination,
-          j.origin_time AS originTime, j.outcome AS outcome, j.trusted AS trusted,
-          CASE WHEN s.arr_late IS NULL THEN NULL ELSE round(s.arr_late / 60.0, 1) END AS lateMin
-        FROM journeys j LEFT JOIN stops s ON s.date = j.date AND s.code = j.code AND s.kind = 'destination'
-        ORDER BY j.recorded_at DESC LIMIT 25`).all() as unknown as RecentJourney[],
+      recorded: rows.length,
+      counted: counted.length,
+      measuredEarlier: counted.filter((r) => r.at != null).length,
+      excluded: {
+        total: rows.length - counted.length, untrusted, noArrival: rows.length - counted.length - untrusted,
+        byReason: {
+          aheadOfTimetable: unusable.filter(ahead).length,
+          beforeSchedule: unusable.filter((r) => !ahead(r)).length,
+          noArrival: rows.length - counted.length - untrusted,
+        },
+        byDestination,
+      },
+      trustedByTimes: rows.filter((r) => r.trusted !== 1 && r.usable === 1).length,
+      estimatedArrivals: rows.filter((r) => r.estimated === 1).length,
+      onTimeRule: { dartCommuterMin: ON_TIME_SECS.other / 60, intercityMin: ON_TIME_SECS.intercity / 60 },
+      onTimeRules: {
+        irish: { dartCommuterMin: ON_TIME_SECS.other / 60, intercityMin: ON_TIME_SECS.intercity / 60 },
+        swiss: { underMin: SWISS_LIMIT_SECS / 60 },
+        japan: { withinMin: JAPAN_LIMIT_SECS / 60 },
+      },
+      pending: Number((this.db.prepare('SELECT count(*) AS n FROM pending').get() as { n: number }).n),
+      overall: statsOf(counted),
+      byService,
+      byRoute,
+      stations: {
+        overall: stationsBy(() => true),
+        byService: [...new Set(stationRows.map((r) => r.service))]
+          .map((service) => ({ service, ...stationsBy((r) => r.service === service) }))
+          .sort((a, b) => b.stops - a.stops),
+      },
+      segments: segmentStats([...runs.values()]),
+      recent: (this.db.prepare(`SELECT j.date AS date, j.code AS code, j.service AS service, j.origin AS origin, ${DESTINATION} AS destination,
+          j.origin_time AS originTime, j.outcome AS outcome, j.trusted AS trusted, ${MEASURED('late', 'measuredAt')}
+        FROM journeys j ORDER BY j.recorded_at DESC LIMIT 25`).all() as unknown as (Omit<RecentJourney, 'lateMin'> & { late: number | null })[])
+        .map(({ late, ...r }) => ({ ...r, lateMin: late == null ? null : Math.round(late / 6) / 10 })),
     };
   }
 

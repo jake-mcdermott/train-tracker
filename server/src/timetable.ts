@@ -1,5 +1,5 @@
 import { inflateRawSync } from 'node:zlib';
-import { normaliseName, type JourneyOption, type Network } from '@tt/shared';
+import { normaliseName, type ConnectionLeg, type ConnectionOption, type JourneyOption, type Network, type StopTime, type TimetableDeparture } from '@tt/shared';
 import { dublinToIso } from './time.ts';
 
 /**
@@ -8,6 +8,11 @@ import { dublinToIso } from './time.ts';
  * minutes ahead, so journeys further out come from here.
  */
 export const GTFS_URL = 'https://www.transportforireland.ie/transitData/Data/GTFS_Irish_Rail.zip';
+
+/** Time allowed to change trains (walking to another platform at a busy station). */
+export const MIN_CHANGE_MS = 4 * 60_000;
+/** Longest wait for a connecting train that's still worth suggesting. */
+const MAX_WAIT_MS = 75 * 60_000;
 
 /** Timetable stops further than this from every map station are ignored. */
 const MATCH_METRES = 600;
@@ -21,6 +26,8 @@ export class Timetable {
   private trips: Trip[] = [];
   /** station id → [trip index, stop index] */
   private at = new Map<string, [number, number][]>();
+  /** Irish Rail train code → trip indexes (a code runs on several days, under different trips). */
+  private byCode = new Map<string, number[]>();
   private weekly = new Map<string, { days: boolean[]; from: string; to: string }>();
   private added = new Map<string, Set<string>>();
   private removed = new Map<string, Set<string>>();
@@ -105,7 +112,10 @@ export class Timetable {
       });
     });
 
-    Object.assign(this, { trips, at, weekly, added, removed, loadedAt: Date.now(), validUntil: until || null });
+    const byCode = new Map<string, number[]>();
+    trips.forEach((t, i) => { if (t.code) byCode.set(t.code, [...(byCode.get(t.code) ?? []), i]); });
+
+    Object.assign(this, { trips, at, byCode, weekly, added, removed, loadedAt: Date.now(), validUntil: until || null });
   }
 
   /**
@@ -142,6 +152,139 @@ export class Timetable {
     return out.filter((j, i) => i === 0 || j.departs !== out[i - 1]!.departs || j.destination !== out[i - 1]!.destination);
   }
 
+  /**
+   * Trains leaving a station between two instants, soonest first: ones
+   * timetabled to pick up there that don't end their journey there.
+   */
+  departures(stationId: string, afterMs: number, untilMs: number): TimetableDeparture[] {
+    const out: TimetableDeparture[] = [];
+    for (const day of serviceDays(afterMs, untilMs)) {
+      for (const [ti, si] of this.at.get(stationId) ?? []) {
+        const t = this.trips[ti]!, a = t.stops[si]!;
+        if (!a.board || si === t.stops.length - 1 || !this.runs(t.service, day.ymd)) continue;
+        const start = day.noonMs - 12 * 3600_000;
+        const leaves = start + a.dep * 1000;
+        if (leaves < afterMs || leaves > untilMs) continue;
+        out.push({
+          trainCode: t.code, date: day.trainDate,
+          origin: this.nameOf(t.stops[0]!.station), destination: t.headsign || this.nameOf(t.stops.at(-1)!.station),
+          originTime: hhmm.format(new Date(start + t.stops[0]!.dep * 1000)), departs: new Date(leaves).toISOString(),
+        });
+      }
+    }
+    out.sort((x, y) => Date.parse(x.departs) - Date.parse(y.departs));
+    // The same train can appear under two trip ids (e.g. a timetable change mid-week).
+    return out.filter((j, i) => i === 0 || j.departs !== out[i - 1]!.departs || j.destination !== out[i - 1]!.destination);
+  }
+
+  /**
+   * Journeys from one station to another with one change of train, leaving
+   * between two instants: for each train out of `fromId`, the best way on to
+   * `toId` (earliest arrival) from any station it calls at, allowing at least
+   * `minChangeMs` to change. Journeys beaten by another (one leaving no earlier
+   * and arriving no later) are dropped, so detours never show.
+   */
+  connections(fromId: string, toId: string, afterMs: number, untilMs: number, minChangeMs = MIN_CHANGE_MS): ConnectionOption[] {
+    const days = serviceDays(afterMs, untilMs + MAX_WAIT_MS + 6 * 3600_000);
+    const best: ConnectionOption[] = [];
+    // Which trips set down at the destination, and at which of their stops (worked out once).
+    const reaches = new Map<number, number>();
+    for (const [ti, si] of this.at.get(toId) ?? []) if (this.trips[ti]!.stops[si]!.alight) reaches.set(ti, Math.max(reaches.get(ti) ?? -1, si));
+    for (const day of days) {
+      const start = day.noonMs - 12 * 3600_000;
+      for (const [ti, si] of this.at.get(fromId) ?? []) {
+        const t1 = this.trips[ti]!, a = t1.stops[si]!;
+        if (!a.board || !this.runs(t1.service, day.ymd)) continue;
+        const leaves = start + a.dep * 1000;
+        if (leaves < afterMs || leaves > untilMs) continue;
+        // A train that goes there itself is a direct train, not a change.
+        if ((reaches.get(ti) ?? -1) > si) continue;
+        let pick: ConnectionOption | null = null;
+        for (let k = si + 1; k < t1.stops.length; k++) {
+          const x = t1.stops[k]!;
+          if (!x.alight || x.station === fromId) continue;
+          const atX = start + x.arr * 1000;
+          for (const [tj, sj] of this.at.get(x.station) ?? []) {
+            const ci = reaches.get(tj) ?? -1;
+            if (ci <= sj || tj === ti) continue;
+            const t2 = this.trips[tj]!, b = t2.stops[sj]!, c = t2.stops[ci]!;
+            if ((t2.code && t2.code === t1.code) || !b.board) continue;
+            // The second train can run on this service day or the next (changing after midnight).
+            for (const d2 of days) {
+              if (d2.noonMs < day.noonMs || d2.noonMs - day.noonMs > 36 * 3600_000 || !this.runs(t2.service, d2.ymd)) continue;
+              const start2 = d2.noonMs - 12 * 3600_000;
+              const out = start2 + b.dep * 1000;
+              if (out < atX + minChangeMs || out > atX + MAX_WAIT_MS) continue;
+              const arrives = start2 + c.arr * 1000;
+              // Earliest arrival; for the same arrival, the shortest wait.
+              if (pick && (arrives > Date.parse(pick.arrives) || (arrives === Date.parse(pick.arrives) && out - atX >= pick.changeMins * 60_000))) continue;
+              pick = {
+                legs: [
+                  this.leg(t1, si, k, start, day.trainDate, fromId, x.station),
+                  this.leg(t2, sj, ci, start2, d2.trainDate, x.station, toId),
+                ],
+                via: x.station, changeMins: Math.round((out - atX) / 60_000),
+                departs: new Date(leaves).toISOString(), arrives: new Date(arrives).toISOString(),
+                minutes: Math.round((arrives - leaves) / 60_000), timetabled: true,
+              };
+            }
+          }
+        }
+        if (pick) best.push(pick);
+      }
+    }
+    // Keep only journeys nothing beats: none leaves no earlier and arrives no later.
+    const ms = (iso: string) => Date.parse(iso);
+    const kept = best.filter((j) => !best.some((o) => o !== j
+      && ms(o.departs) >= ms(j.departs) && ms(o.arrives) <= ms(j.arrives)
+      && (ms(o.departs) > ms(j.departs) || ms(o.arrives) < ms(j.arrives) || o.changeMins < j.changeMins)));
+    kept.sort((x, y) => ms(x.departs) - ms(y.departs) || ms(x.arrives) - ms(y.arrives));
+    // The same pair of trains can appear twice (a trip listed under two ids).
+    return kept.filter((j, i) => i === 0 || j.departs !== kept[i - 1]!.departs || j.arrives !== kept[i - 1]!.arrives);
+  }
+
+  private leg(t: Trip, i: number, j: number, start: number, trainDate: string, from: string, to: string): ConnectionLeg {
+    const dep = new Date(start + t.stops[i]!.dep * 1000).toISOString(), arr = new Date(start + t.stops[j]!.arr * 1000).toISOString();
+    return {
+      trainCode: t.code, date: trainDate, origin: this.nameOf(t.stops[0]!.station),
+      destination: t.headsign || this.nameOf(t.stops.at(-1)!.station), trainType: '',
+      departs: dep, scheduledDeparture: dep, arrives: arr, scheduledArrival: arr, lateMins: null,
+      minutes: Math.round((Date.parse(arr) - Date.parse(dep)) / 60_000), timetabled: true, from, to,
+    };
+  }
+
+  /** The timetabled trip for a train code on a day (Irish Rail's date, "01 Nov 2026"), if it runs then. */
+  private tripOn(code: string, trainDate: string): Trip | undefined {
+    const ymd = ymdOf(trainDate);
+    if (!ymd) return undefined;
+    return (this.byCode.get(code.trim().toUpperCase()) ?? []).map((i) => this.trips[i]!).find((t) => this.runs(t.service, ymd));
+  }
+
+  /** Whether this train is timetabled to run on this day. */
+  knows(code: string, trainDate: string): boolean {
+    return !!this.tripOn(code, trainDate);
+  }
+
+  /**
+   * A timetabled train's stops on the map, with scheduled times only: for a
+   * train that isn't running yet when Irish Rail has no stop list for it.
+   * (Stops off the map aren't kept in the timetable.)
+   */
+  stopsFor(code: string, trainDate: string): StopTime[] | null {
+    const t = this.tripOn(code, trainDate);
+    const noon = Date.parse(dublinToIso(trainDate, '12:00:00') ?? '');
+    if (!t || !t.stops.length || !Number.isFinite(noon)) return null;
+    const iso = (secs: number) => new Date(noon - 12 * 3600_000 + secs * 1000).toISOString();
+    const last = t.stops.length - 1;
+    return t.stops.map((s, k): StopTime => ({
+      code: s.station, name: this.nameOf(s.station), order: k + 1,
+      kind: k === 0 ? 'origin' : k === last ? 'destination' : 'stop',
+      scheduledArrival: k === 0 ? null : iso(s.arr), scheduledDeparture: k === last ? null : iso(s.dep),
+      expectedArrival: null, expectedDeparture: null, actualArrival: null, actualDeparture: null,
+      stopType: null, nodeId: s.station, suspect: false,
+    }));
+  }
+
   private runs(service: string, ymd: string): boolean {
     if (this.removed.get(ymd)?.has(service)) return false;
     if (this.added.get(ymd)?.has(service)) return true;
@@ -159,6 +302,17 @@ export class Timetable {
 
 const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const dublinDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Dublin', year: 'numeric', month: '2-digit', day: '2-digit' });
+const hhmm = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Dublin', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+
+/** When the railway's day ends (03:00 Irish time; late trains run past midnight): the next one after `nowMs`. */
+export function endOfServiceDay(nowMs: number): number {
+  for (let k = 0; k < 3; k++) {
+    const [y, m, d] = dublinDate.format(new Date(nowMs + k * 86400_000)).split('-');
+    const end = Date.parse(dublinToIso(`${d} ${MON[Number(m) - 1]} ${y}`, '03:00:00')!);
+    if (end > nowMs) return end;
+  }
+  return nowMs + 24 * 3600_000;
+}
 
 /** Irish calendar days from the day before `fromMs` to the day of `toMs`. */
 function serviceDays(fromMs: number, toMs: number) {
@@ -173,6 +327,13 @@ function serviceDays(fromMs: number, toMs: number) {
     days.push({ ymd: dt.toISOString().slice(0, 10).replace(/-/g, ''), trainDate, noonMs });
   }
   return days;
+}
+
+/** "01 Nov 2026" → "20261101". */
+function ymdOf(trainDate: string): string | null {
+  const m = /^(\d{1,2})\s+([A-Za-z]{3})\w*\s+(\d{4})$/.exec(trainDate.trim());
+  const mon = m ? MON.findIndex((x) => x.toLowerCase() === m[2]!.toLowerCase()) : -1;
+  return m && mon >= 0 ? `${m[3]}${String(mon + 1).padStart(2, '0')}${m[1]!.padStart(2, '0')}` : null;
 }
 
 function secs(hms: string | undefined): number | null {

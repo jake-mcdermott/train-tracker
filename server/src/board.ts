@@ -71,11 +71,27 @@ export class BoardCache {
   private cache = new Map<string, { at: number; board: StationBoard }>();
   private inflight = new Map<string, Promise<StationBoard | null>>();
 
-  constructor(private fetcher: Fetcher, private minutes: number, private shiftMs: () => number = () => 0, private ttlMs = 20_000) {}
+  /**
+   * ttlMs: younger than this, a board is just returned. staleMs: younger than this, it's
+   * returned at once and a fresh one fetched behind it for next time, so opening a station
+   * seen in the last minute never waits on Irish Rail. Older: wait for the fetch.
+   */
+  constructor(private fetcher: Fetcher, private minutes: number, private shiftMs: () => number = () => 0, private ttlMs = 20_000, private staleMs = 60_000) {}
 
   async get(code: string, fallbackName: string): Promise<StationBoard | null> {
     const hit = this.cache.get(code);
-    if (hit && Date.now() - hit.at < this.ttlMs) return hit.board;
+    const age = hit ? Date.now() - hit.at : Infinity;
+    if (hit && age < this.ttlMs) return hit.board;
+    const p = this.refresh(code, fallbackName);
+    if (hit && age < this.staleMs) {
+      p.catch(() => {});
+      return hit.board;
+    }
+    return p.catch(() => hit?.board ?? null);
+  }
+
+  /** Fetch a station's board (once, however many ask at the same time). */
+  private refresh(code: string, fallbackName: string): Promise<StationBoard | null> {
     let p = this.inflight.get(code);
     if (!p) {
       p = (async () => {
@@ -94,7 +110,7 @@ export class BoardCache {
       })();
       this.inflight.set(code, p);
     }
-    return p.catch(() => hit?.board ?? null);
+    return p;
   }
 }
 

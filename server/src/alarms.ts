@@ -23,6 +23,10 @@ export interface Alarm {
   created: number;
   /** When the train was last seen in the live feed. */
   seen: number;
+  /** When it's timetabled to leave its first station (ms), for alarms set before it starts. */
+  starts: number | null;
+  /** Its lock-screen notification has been put up (it waits until the train is within LIVE_FROM_MINS). */
+  shown: boolean;
   /** Keep one notification up to date as the train moves (not on iPhone: see `liveUpdates`). */
   live: boolean;
   /** The last thing it did that the notification said ("Left Booterstown"). */
@@ -38,8 +42,10 @@ export const liveUpdates = (endpoint: string) => !/\.push\.apple\.com\//.test(en
 
 /** Alarms are dropped this long after being set, whatever happens. */
 const MAX_AGE_MS = 8 * 3600_000;
-/** …or once the train has been missing from the feed this long. */
+/** …or once the train has been missing from the feed this long (counted from when it's due to start). */
 const MISSING_MS = 20 * 60_000;
+/** The lock-screen notification goes up once the train is this close (not hours ahead). */
+const LIVE_FROM_MINS = 60;
 const MAX_ALARMS = 3000;
 const MAX_PER_DEVICE = 5;
 
@@ -72,13 +78,19 @@ export class Alarms {
     if (mine.length >= MAX_PER_DEVICE) this.alarms.delete(mine.sort((a, b) => a.created - b.created)[0]!.id);
     if (this.alarms.size >= MAX_ALARMS) return { ok: false, error: 'Too many alerts right now. Try again later.' };
     const train = this.trainOf(code, date);
+    const first = stops![0]?.scheduledDeparture ?? stops![0]?.expectedDeparture;
+    const near = state.mins == null || state.mins <= LIVE_FROM_MINS;
     const alarm: Alarm = {
       id: randomBytes(12).toString('base64url'), sub, code, date, stationId, stationName, last: state.index, created: nowMs, seen: nowMs,
+      starts: first ? Date.parse(first) : null, shown: false,
       live: liveUpdates(sub.endpoint), lastEvent: eventOf(train),
     };
     this.alarms.set(alarm.id, alarm);
-    // Put the notification up straight away, so it's on the lock screen from the start.
-    if (alarm.live) void this.push(alarm, liveNotice(stop, train, stationName, state.mins), true, false).catch(() => {});
+    // Put the notification up straight away (when the train's near), so it's on the lock screen from the start.
+    if (alarm.live && near) {
+      alarm.shown = true;
+      void this.push(alarm, liveNotice(stop, train, stationName, state.mins), true, false).catch(() => {});
+    }
     return { ok: true, alarm, mins: state.mins };
   }
 
@@ -98,10 +110,12 @@ export class Alarms {
   }
 
   private async check(a: Alarm, nowMs: number) {
-    if (nowMs - a.created > MAX_AGE_MS) { this.alarms.delete(a.id); return; }
+    // Set hours ahead, for a train that hasn't started: count from when it's due to start.
+    const from = Math.max(a.created, a.starts ?? 0);
+    if (nowMs - from > MAX_AGE_MS) { this.alarms.delete(a.id); return; }
     const train = this.trainOf(a.code, a.date);
     if (train) a.seen = nowMs;
-    else if (nowMs - a.seen > MISSING_MS) { this.alarms.delete(a.id); return; }
+    else if (nowMs - Math.max(a.seen, a.starts ?? 0) > MISSING_MS) { this.alarms.delete(a.id); return; }
     const stops = await this.stopsOf(a.code, a.date).catch(() => null);
     const stop = stops?.find((s) => s.nodeId === a.stationId && s.kind !== 'timing' && s.kind !== 'origin');
     if (!stop) return;
@@ -111,10 +125,16 @@ export class Alarms {
       // A stage: a notification that buzzes.
       const stage = STAGES[state.index]!;
       a.last = state.index;
+      a.shown = true;
       a.lastEvent = event;
       const finished = stage === 'left' || (stage === 'arrived' && stop.kind === 'destination');
       await this.push(a, noticeFor(stage, stop, train, a.stationName, state.mins), false, finished);
       if (finished) this.alarms.delete(a.id);
+    } else if (a.live && !a.shown && state.mins != null && state.mins <= LIVE_FROM_MINS) {
+      // Set well ahead: now the train is getting close, put the notification up.
+      a.shown = true;
+      a.lastEvent = event;
+      await this.push(a, liveNotice(stop, train, a.stationName, state.mins), true, false);
     } else if (a.live && event && event !== a.lastEvent && state.index < STAGES.indexOf('arrived')) {
       // It moved on (left or reached a stop on the way): update the same notification quietly.
       a.lastEvent = event;

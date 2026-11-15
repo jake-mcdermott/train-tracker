@@ -1,4 +1,4 @@
-# Dublin Rail Live
+# jake.ie/trains
 
 A live, tube-style schematic of Dublin-area trains, built on the
 [Irish Rail realtime API](https://api.irishrail.ie/realtime/). Destined for jake.ie.

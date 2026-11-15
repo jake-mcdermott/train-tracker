@@ -225,3 +225,33 @@ test('alarms: the notification updates quietly as the train moves on (not on iPh
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(ios.length, 0);
 });
+
+test('alarms: set hours ahead on a train that hasn\'t started, it waits, then alerts as normal', async () => {
+  type Msg = { stage: string };
+  const sent: Msg[] = [];
+  let tr: Train | undefined; // not running yet
+  // Leaves Howth in 3 hours; due at Tara Street 25 minutes after that.
+  const origin = stop({ nodeId: 'HOWTH', order: 1, kind: 'origin', scheduledDeparture: iso(180) });
+  const s = stop({ nodeId: 'TARA', order: 5, scheduledArrival: iso(205) });
+  const alarms = new Alarms(async (_sub, msg) => { sent.push(msg as Msg); return 'sent'; }, async () => [origin, s], () => tr);
+  const r = await alarms.add(fakeBrowser().sub, 'E101', '23 Oct 2026', 'TARA', 'Tara Street', T0);
+  assert.ok(r.ok);
+  await new Promise((res) => setTimeout(res, 0));
+  // Hours away: nothing on the lock screen yet, and not dropped for "missing from the feed".
+  assert.equal(sent.length, 0);
+  await alarms.tick(T0 + 60 * 60_000);
+  await alarms.tick(T0 + 120 * 60_000);
+  assert.equal(alarms.size, 1);
+  assert.equal(sent.length, 0);
+  // An hour before it's due at Tara Street: the quiet notification goes up.
+  await alarms.tick(T0 + 146 * 60_000);
+  assert.deepEqual(sent.map((m) => m.stage), ['live']);
+  // It starts running, and the stages follow.
+  tr = train({ position: { fromId: 'HOWTH', toId: 'SUTTN', path: [], moving: true, since: iso(180) } } as Partial<Train>);
+  await alarms.tick(T0 + 186 * 60_000); // 19 min away
+  assert.deepEqual(sent.map((m) => m.stage), ['live', '20']);
+  // Still not in the feed 20 min after it was due to start: dropped.
+  tr = undefined;
+  await alarms.tick(T0 + 230 * 60_000);
+  assert.equal(alarms.size, 0);
+});

@@ -6,17 +6,18 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib';
 import { network } from '@tt/shared';
-import type { JourneyResponse, MovementsResponse, Train, TrainsResponse } from '@tt/shared';
+import type { ConnectionOption, JourneyOption, JourneyResponse, MovementsResponse, StationTimetable, Train, TrainsResponse } from '@tt/shared';
 import { headsTowards, journeyFrom } from './journey.ts';
 import { buildGraph } from '@tt/shared';
 import { BoardCache, fixtureBoardXml } from './board.ts';
 import { fetchAllStations, fetchCurrentTrains, fetchStationBoardXml, fetchTrainMovementsXml, parseCurrentTrainsXml, type RawTrainPosition } from './irishRail.ts';
-import { applyCallingPattern, MovementsCache, parseMovementsXml, rejectImpossiblePosition, retireLostTrain, timingFor } from './movements.ts';
+import { applyCallingPattern, judgeStale, MovementsCache, parseMovementsXml, rejectImpossiblePosition, retireLostTrain, timingFor } from './movements.ts';
 import type { Recorder } from './recorder.ts';
 import { TrainTrace } from './trace.ts';
+import { FeedGapHold } from './hold.ts';
 import { hiddenReason, normaliseTrains, StateTracker, stations } from './trains.ts';
 import { PlaceBook } from './places.ts';
-import { GTFS_URL, Timetable } from './timetable.ts';
+import { endOfServiceDay, GTFS_URL, Timetable } from './timetable.ts';
 import { generateVapidKeys, Pusher, validSubscription } from './push.ts';
 import { Alarms } from './alarms.ts';
 
@@ -160,9 +161,22 @@ const vapid = process.env.VAPID_PUBLIC_KEY && process.env.VAPID_PRIVATE_KEY
   : generateVapidKeys();
 if (!process.env.VAPID_PUBLIC_KEY) app.log.warn('VAPID keys not set; using a temporary pair (see server/src/vapid-keys.ts)');
 const pusher = new Pusher(vapid, 'https://jake.ie/trains');
+/**
+ * A train's stops: Irish Rail's own list (every stop, with live times), else the
+ * published timetable's (map stops, scheduled times), e.g. for a train that
+ * hasn't started yet and that Irish Rail has no list for yet.
+ */
+async function stopsFor(code: string, date: string, maxAgeMs: number) {
+  const live = await movements.get(code, date, maxAgeMs).catch(() => null);
+  return live?.length ? live : timetable.stopsFor(code, date);
+}
+/** Trains this server will look up: running now, or timetabled to run that day. */
+const knownTrain = (code: string, date: string) =>
+  latest.trains.some((t) => t.code === code && t.date === date) || timetable.knows(code, date);
+
 const alarms = new Alarms(
   (sub, msg, topic) => pusher.send(sub, msg, topic),
-  (code, date) => movements.get(code, date, 60_000),
+  (code, date) => stopsFor(code, date, 60_000),
   (code, date) => latest.trains.find((t) => t.code === code && t.date === date),
 );
 
@@ -182,7 +196,8 @@ if (DB_PATH) {
       },
       log: app.log,
     });
-    app.log.info({ path: DB_PATH }, 'recorder: recording finished trains');
+    const rechecking = recorder.recheckVanished();
+    app.log.info({ path: DB_PATH, rechecking }, 'recorder: recording finished trains');
   } catch (err) {
     app.log.warn({ err, path: DB_PATH }, 'recorder: off (database could not be opened)');
   }
@@ -190,6 +205,8 @@ if (DB_PATH) {
 
 // What the server made of each train over the last 2 hours (/trains/api/trace/:code).
 const trace = new TrainTrace();
+// Running trains that briefly drop out of Irish Rail's feed stay on the map for up to 3 min.
+const hold = new FeedGapHold();
 
 let latest: TrainsResponse = { fetchedAt: new Date(0).toISOString(), source: USE_FIXTURE ? 'fixture' : 'live', trains: [] };
 let lastError: string | null = null;
@@ -207,6 +224,7 @@ function attachTimings(trains: Train[], nowMs: number) {
     const hit = movements.peek(t.code, t.date);
     if (hit && rejectImpossiblePosition(t, hit.stops, nowMs)) { t.timing = null; continue; }
     if (retireLostTrain(t, hit?.stops ?? null, nowMs)) { t.timing = null; continue; }
+    if (hit) judgeStale(t, hit.stops, nowMs);
     if (hit) applyCallingPattern(t, hit.stops);
     t.timing = hit ? timingFor(t, hit.stops, tracker.passedOf(`${t.date}|${t.code}`), (n) => places.locate(n)) : null;
   }
@@ -230,12 +248,14 @@ async function poll() {
   try {
     const raw = await loadRaw();
     const now = new Date().toISOString();
-    const trains = normaliseTrains(raw, tracker, now, Date.parse(now) - (USE_FIXTURE ? fixtureShift : 0));
+    const inFeed = normaliseTrains(raw, tracker, now, Date.parse(now) - (USE_FIXTURE ? fixtureShift : 0));
+    // The recorder sees only what's really in the feed (it has its own 20-minute "vanished" rule).
+    const { trains, held } = hold.apply(inFeed, Date.parse(now));
     attachTimings(trains, Date.now()); // timetable times are already shifted to look live in fixture mode
-    trace.record(trains, Date.now(), 'poll');
+    trace.record(trains, Date.now(), 'poll', held);
     latest = { fetchedAt: now, source: USE_FIXTURE ? 'fixture' : 'live', trains };
     if (recorder) {
-      recorder.observe(trains, Date.now());
+      recorder.observe(inFeed, Date.now());
       void recorder.drain().catch((err) => app.log.warn({ err }, 'recorder: drain failed'));
     }
     version++;
@@ -246,7 +266,7 @@ async function poll() {
     const due = trains.filter(needsMovements);
     if (due.length) {
       // Don't hold the snapshot back; fill in timings as movements arrive.
-      void movements.refresh(due).then(() => { attachTimings(latest.trains, Date.now()); trace.record(latest.trains, Date.now(), 'movements'); version++; }).catch((err) => app.log.warn({ err }, 'movements refresh failed'));
+      void movements.refresh(due).then(() => { attachTimings(latest.trains, Date.now()); trace.record(latest.trains, Date.now(), 'movements', held); version++; }).catch((err) => app.log.warn({ err }, 'movements refresh failed'));
     }
   } catch (err) {
     lastError = (err as Error).message;
@@ -320,13 +340,14 @@ app.get(`${BASE}/api/trains`, async (req, reply) => {
   return latest;
 });
 
-app.get<{ Params: { code: string } }>(`${BASE}/api/trains/:code/movements`, async (req, reply) => {
+app.get<{ Params: { code: string }; Querystring: { date?: string } }>(`${BASE}/api/trains/:code/movements`, async (req, reply) => {
   const code = req.params.code.toUpperCase();
-  // Only trains in the current snapshot, on their own date: the URL can't make
-  // this server fetch arbitrary trains or dates from Irish Rail.
-  const date = latest.trains.find((t) => t.code === code)?.date;
-  if (!date) return reply.code(404).send({ error: 'unknown train' });
-  const stops = await movements.get(code, date, 20_000);
+  // Only trains running now, or timetabled for the day asked about (?date=01 Nov 2026,
+  // for a train that hasn't started yet): the URL can't make this server fetch
+  // arbitrary trains or dates from Irish Rail.
+  const date = req.query.date ?? latest.trains.find((t) => t.code === code)?.date;
+  if (!date || !knownTrain(code, date)) return reply.code(404).send({ error: 'unknown train' });
+  const stops = await stopsFor(code, date, 20_000);
   if (!stops?.length) return reply.code(404).send({ error: 'no movements available' });
   const hit = movements.peek(code, date);
   reply.header('Cache-Control', 'no-store');
@@ -334,13 +355,57 @@ app.get<{ Params: { code: string } }>(`${BASE}/api/trains/:code/movements`, asyn
   return body;
 });
 
+// Station boards kept warm, so opening one never waits on Irish Rail: the city-centre
+// stations, and any opened in the last 15 minutes. Refreshed one at a time every 30 s
+// (well inside the boards' one-minute "answer now, refresh behind" window), which is a
+// few requests a minute to Irish Rail.
+const WARM_STATIONS = ['CNLLY', 'TARA', 'PERSE', 'GCDK', 'HSTON', 'DLERY'];
+const WARM_RECENT_MS = 15 * 60_000;
+const WARM_MAX = 12;
+const WARM_EVERY_MS = 30_000;
+/** Station id → when its board was last opened (most recent last). */
+const recentBoards = new Map<string, number>();
+function noteBoardOpened(id: string) {
+  recentBoards.delete(id);
+  recentBoards.set(id, Date.now());
+}
+async function warmBoards() {
+  const now = Date.now();
+  for (const [id, at] of recentBoards) if (now - at > WARM_RECENT_MS) recentBoards.delete(id);
+  const ids = [...new Set([...WARM_STATIONS, ...[...recentBoards.keys()].reverse()])].slice(0, WARM_MAX);
+  for (const id of ids) {
+    const st = stations.byCode(id);
+    if (st) await boards.get(stations.apiCode(st.id), st.apiName).catch(() => null);
+  }
+}
+
 app.get<{ Params: { code: string } }>(`${BASE}/api/stations/:code/board`, async (req, reply) => {
   const st = stations.byCode(req.params.code);
   if (!st) return reply.code(404).send({ error: 'unknown station' });
+  noteBoardOpened(st.id);
   const board = await boards.get(stations.apiCode(st.id), st.apiName);
   if (!board) return reply.code(502).send({ error: 'station board unavailable' });
   reply.header('Cache-Control', 'no-store');
   return board;
+});
+
+// The rest of the day's departures from a station, from the published timetable:
+// "Show later trains", past the 90 minutes Irish Rail's live board covers.
+// ?after=ISO (default: 90 minutes from now), until the railway's day ends (03:00).
+app.get<{ Params: { code: string }; Querystring: { after?: string } }>(`${BASE}/api/stations/:code/timetable`, async (req, reply) => {
+  const st = stations.byCode(req.params.code);
+  if (!st) return reply.code(404).send({ error: 'unknown station' });
+  if (!timetable.size) return reply.code(503).send({ error: 'timetable not loaded yet' });
+  const now = Date.now();
+  const asked = Date.parse(req.query.after ?? '');
+  const from = Number.isFinite(asked) ? Math.min(Math.max(asked, now), now + 24 * 3600_000) : now + 90 * 60_000;
+  const until = endOfServiceDay(now);
+  reply.header('Cache-Control', 'no-store');
+  const body: StationTimetable = {
+    code: st.id, from: new Date(from).toISOString(), until: new Date(until).toISOString(),
+    departures: from < until ? timetable.departures(st.id, from, until) : [],
+  };
+  return body;
 });
 
 // Next direct trains from one station to another: the first station's board,
@@ -385,6 +450,7 @@ app.get<{ Querystring: { from?: string; to?: string } }>(`${BASE}/api/journey`, 
   const later = timetable.size
     ? timetable.journeys(from.id, to.id, liveUntil + 1, now + JOURNEY_HOURS * 3600_000).filter((j) => !liveCodes.has(`${j.trainCode}|${j.date}`))
     : [];
+  const direct = [...live, ...later];
   const body: JourneyResponse = {
     from: from.id, to: to.id, fetchedAt: new Date().toISOString(),
     minutes: timetable.size ? JOURNEY_HOURS * 60 : board.minutes,
@@ -392,11 +458,24 @@ app.get<{ Querystring: { from?: string; to?: string } }>(`${BASE}/api/journey`, 
     journeys: [...live, ...later].slice(0, MAX_JOURNEYS),
     // Only trains heading that way but skipping it (not ones going the other way).
     notStopping: checked.filter((c) => c.towards).map(({ e }) => ({ trainCode: e.trainCode, destination: e.destination, departs: e.expectedDeparture ?? e.scheduledDeparture })),
+    connections: changesWorthIt(direct, timetable.size ? timetable.connections(from.id, to.id, now, now + JOURNEY_HOURS * 3600_000) : []),
   };
   journeys.set(key, { at: Date.now(), body });
   if (journeys.size > 500) journeys.delete(journeys.keys().next().value!);
   return body;
 });
+
+/**
+ * Journeys with a change, where they're worth it: when there's no direct train,
+ * or the change gets you there clearly sooner. A change is dropped when a direct
+ * train leaves about as late (up to 2 min earlier) and arrives within 5 min of it.
+ */
+const MAX_CONNECTIONS = 10;
+function changesWorthIt(direct: JourneyOption[], changes: ConnectionOption[]): ConnectionOption[] {
+  const ms = (iso: string | null) => (iso ? Date.parse(iso) : NaN);
+  return changes.filter((c) => !direct.some((d) =>
+    ms(d.departs) >= ms(c.departs) - 2 * 60_000 && ms(d.arrives) <= ms(c.arrives) + 5 * 60_000)).slice(0, MAX_CONNECTIONS);
+}
 
 // ── Train alarms ──
 app.get(`${BASE}/api/push/key`, async (_req, reply) => {
@@ -408,14 +487,19 @@ app.post<{ Body: { subscription?: unknown; train?: string; date?: string; statio
 }, async (req, reply) => {
   const { subscription, train, date, station } = req.body ?? {};
   if (!validSubscription(subscription)) return reply.code(400).send({ error: "This browser can't get lock-screen alerts." });
-  const t = latest.trains.find((x) => x.code === train && x.date === date);
-  if (!t) return reply.code(404).send({ error: "That train isn't running now." });
+  // Running now, or timetabled for that day (an alert for a train that hasn't left yet).
+  if (typeof train !== 'string' || typeof date !== 'string' || !knownTrain(train, date)) {
+    return reply.code(404).send({ error: "Couldn't find that train." });
+  }
   const node = network.nodes[station ?? ''];
   if (!node || node.kind !== 'station') return reply.code(400).send({ error: 'Unknown station.' });
   const name = (node.label ?? node.apiName).replace(/\n/g, ' ');
-  const r = await alarms.add(subscription, t.code, t.date, node.id, name);
+  const r = await alarms.add(subscription, train, date, node.id, name);
   if (!r.ok) return reply.code(409).send({ error: r.error });
-  return { id: r.alarm.id, station: node.id, stationName: name, mins: r.mins == null ? null : Math.round(r.mins) };
+  return {
+    id: r.alarm.id, station: node.id, stationName: name, mins: r.mins == null ? null : Math.round(r.mins),
+    starts: r.alarm.starts ? new Date(r.alarm.starts).toISOString() : null,
+  };
 });
 app.delete<{ Params: { id: string } }>(`${BASE}/api/alarms/:id`, async (req) => ({ removed: alarms.remove(req.params.id) }));
 
@@ -436,9 +520,40 @@ if (process.env.NODE_ENV === 'production' && existsSync(webDist)) {
       if (/[\\/]sw\.js(\.br|\.gz)?$/.test(path)) res.setHeader('Service-Worker-Allowed', BASE);
     },
   });
+  // The page with the latest trains written into it, so the map draws them as soon as
+  // its script runs, rather than after a second request (each one is a round trip
+  // through jake.ie's Vercel to here). The trains endpoint's ETag goes in too, so the
+  // page's first check is a cheap 304. Built and compressed once per snapshot version.
+  const pageTemplate = await readFile(`${webDist}/index.html`, 'utf8');
+  let page: { version: number; html: string; br?: Buffer; gzip?: Buffer } | null = null;
+  const currentPage = () => {
+    if (!page || page.version !== version) {
+      // "<" escaped, so nothing in the data can close the <script> early.
+      const data = JSON.stringify({ tag: `"v${version}"`, snapshot: latest }).replace(/</g, '\\u003c');
+      const html = pageTemplate.replace('</body>', `<script id="tt-snapshot" type="application/json">${data}</script>\n</body>`);
+      page = { version, html };
+    }
+    return page;
+  };
+
   // The map at /trains itself (no slash: jake.ie's Next.js strips trailing
   // slashes, so redirecting to /trains/ would loop), and the bare host → map.
-  app.get(BASE, (_req, reply) => reply.header('Cache-Control', 'no-cache').sendFile('index.html'));
+  app.get(BASE, async (req, reply) => {
+    reply.header('Cache-Control', 'no-cache');
+    reply.header('Content-Type', 'text/html; charset=utf-8');
+    reply.header('Vary', 'Accept-Encoding');
+    const p = currentPage();
+    const accepts = String(req.headers['accept-encoding'] ?? '');
+    if (/\bbr\b/.test(accepts)) {
+      p.br ??= await brotli(p.html, { params: { [zlibConstants.BROTLI_PARAM_QUALITY]: 5 } });
+      return reply.header('Content-Encoding', 'br').send(p.br);
+    }
+    if (/\bgzip\b/.test(accepts)) {
+      p.gzip ??= await gz(p.html, { level: 6 });
+      return reply.header('Content-Encoding', 'gzip').send(p.gzip);
+    }
+    return p.html;
+  });
   app.get('/', (_req, reply) => reply.redirect(BASE));
 }
 
@@ -446,3 +561,5 @@ if (process.env.NODE_ENV === 'production' && existsSync(webDist)) {
 await app.listen({ port: PORT, host: HOST });
 await poll();
 setInterval(poll, USE_FIXTURE ? 60_000 : POLL_MS).unref();
+void warmBoards();
+setInterval(() => void warmBoards(), WARM_EVERY_MS).unref();

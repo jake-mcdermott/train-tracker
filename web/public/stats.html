@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Punctuality · jake.ie/trains</title>
+<meta name="robots" content="noindex">
+<style>
+  /* A minimal view of /api/stats: three yardsticks, last stop against every station, and where time is lost. */
+  :root { --bg: #fafafa; --ink: #161616; --soft: #555; --muted: #8a8a8a; --rule: #e4e4e4; --ie: #169b62; --ch: #d52b1e; --jp: #2b4fbf; --bad: #c4462f; --good: #2f8a55; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #111; --ink: #ececec; --soft: #b5b5b5; --muted: #7c7c7c; --rule: #262626; --ie: #2fbf7d; --ch: #e8574b; --jp: #6f8ff0; --bad: #e0725d; --good: #5cbf85; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 28px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 2px; }
+  h2 { font-size: 15px; margin: 40px 0 4px; }
+  p.sub, .note { color: var(--muted); font-size: 13px; margin: 0 0 14px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  select { font: inherit; color: inherit; background: transparent; border: 1px solid var(--rule); border-radius: 6px; padding: 3px 6px; }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 13px; color: var(--soft); margin: 14px 0 0; }
+  .legend i { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 5px; vertical-align: -1px; }
+  /* Score bars: one row per yardstick, last stop and every station side by side. */
+  .scores { display: grid; grid-template-columns: 120px 1fr 1fr; gap: 6px 14px; align-items: center; margin-top: 10px; }
+  .scores .head { font-size: 12px; color: var(--muted); }
+  .bar { position: relative; height: 22px; background: var(--rule); border-radius: 4px; overflow: hidden; }
+  .bar span { position: absolute; inset: 0 auto 0 0; border-radius: 4px; }
+  .bar b { position: absolute; left: 8px; top: 2px; font-size: 12px; font-weight: 600; color: #fff; mix-blend-mode: normal; text-shadow: 0 0 3px rgba(0,0,0,.35); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 6px; border-bottom: 1px solid var(--rule); white-space: nowrap; }
+  th { color: var(--muted); font-weight: 500; font-size: 12px; }
+  th:first-child, td:first-child { text-align: left; white-space: normal; }
+  td.small { color: var(--muted); }
+  .wrap { overflow-x: auto; }
+  /* Stretches: a bar for minutes lost in all. */
+  .seg { display: grid; grid-template-columns: minmax(150px, 1.4fr) 1fr 64px 64px; gap: 4px 10px; align-items: center; font-size: 13px; padding: 5px 0; border-bottom: 1px solid var(--rule); font-variant-numeric: tabular-nums; }
+  .seg .line { height: 8px; border-radius: 4px; background: var(--bad); }
+  .seg.rec .line { background: var(--good); }
+  .seg .num { text-align: right; }
+  .seg .name small { color: var(--muted); }
+  .seg.head { color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--rule); }
+  .up { color: var(--good); } .down { color: var(--bad); }
+  #err { color: var(--bad); }
+  @media (max-width: 560px) { .scores { grid-template-columns: 84px 1fr 1fr; } .seg { grid-template-columns: 1fr 72px 48px; } .seg .track { display: none; } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Train punctuality</h1>
+      <p class="sub" id="meta">Loading…</p>
+    </div>
+    <label>Last <select id="days"><option>7</option><option>30</option><option selected>60</option></select> days</label>
+  </header>
+  <p id="err"></p>
+
+  <h2>On time, by three countries' rules</h2>
+  <p class="note">Irish Rail: within 5 min (10 for intercity). Switzerland: under 3 min. Japan: within 1 min. At the last stop, and at every station the trains called at.</p>
+  <div class="scores" id="scores"></div>
+  <div class="legend"><span><i style="background:var(--ie)"></i>Irish Rail</span><span><i style="background:var(--ch)"></i>Swiss</span><span><i style="background:var(--jp)"></i>Japanese</span></div>
+
+  <h2>By service</h2>
+  <p class="note">% on time at the last stop / at every station. Typical: median minutes late.</p>
+  <div class="wrap"><table id="services"></table></div>
+
+  <h2>Where time is lost</h2>
+  <p class="note" id="segNote">Between neighbouring stations, leaving one to leaving the next: minutes lost by all trains together.</p>
+  <div id="worst"></div>
+
+  <h2>Where time is made up</h2>
+  <p class="note">Stretches where trains catch up most per train: often slack in the timetable.</p>
+  <div id="recovery"></div>
+
+  <h2>Routes</h2>
+  <p class="note">Least punctual routes with enough trains. Irish Rail % on time at the last stop against every station: a big gap means time lost near the end.</p>
+  <div class="wrap"><table id="routes"></table></div>
+</main>
+<script>
+  const $ = (id) => document.getElementById(id);
+  const pct = (x) => (x == null ? '–' : `${Math.round(x)}%`);
+  const min = (x) => (x == null ? '–' : `${x}`);
+  const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const bar = (v, colour) => `<div class="bar"><span style="width:${Math.max(0, Math.min(100, v ?? 0))}%;background:var(${colour})"></span><b>${pct(v)}</b></div>`;
+
+  async function load() {
+    const days = $('days').value;
+    $('err').textContent = '';
+    let s;
+    try {
+      const r = await fetch(`api/stats?days=${days}`);
+      if (!r.ok) throw new Error(`stats: ${r.status}`);
+      s = await r.json();
+    } catch (e) { $('err').textContent = `Couldn't load the stats (${e.message}).`; return; }
+
+    const st = s.stations?.overall;
+    $('meta').textContent = `${s.counted.toLocaleString()} trains since ${s.since}` + (st ? `, ${st.stops.toLocaleString()} station arrivals` : '') + ` · ${s.excluded.total} left out`;
+
+    // The three yardsticks: last stop | every station.
+    const rows = [['Irish Rail', 'onTimePct', '--ie'], ['Swiss', 'swissPct', '--ch'], ['Japanese', 'japanPct', '--jp']];
+    $('scores').innerHTML = `<div></div><div class="head">At the last stop</div><div class="head">At every station</div>` +
+      rows.map(([name, k, c]) => `<div>${name}</div>${bar(s.overall[k], c)}${bar(st?.[k], c)}`).join('');
+
+    // Services.
+    const stBy = Object.fromEntries((s.stations?.byService ?? []).map((r) => [r.service, r]));
+    const both = (a, b) => `${pct(a)} <span class="small">/ ${pct(b)}</span>`;
+    $('services').innerHTML = `<tr><th>Service</th><th>Trains</th><th>Irish Rail</th><th>Swiss</th><th>Japanese</th><th>Typical</th><th>1 in 10</th></tr>` +
+      s.byService.map((r) => { const t = stBy[r.service] ?? {};
+        return `<tr><td>${esc(r.service)}</td><td>${r.trains.toLocaleString()}</td><td>${both(r.onTimePct, t.onTimePct)}</td><td>${both(r.swissPct, t.swissPct)}</td><td>${both(r.japanPct, t.japanPct)}</td><td>${min(r.medianLateMin)} min</td><td>${min(r.p90LateMin)}+ min</td></tr>`; }).join('');
+
+    // Stretches.
+    const seg = s.segments;
+    const segList = (list, cls, key, label) => {
+      if (!list?.length) return `<p class="note">${seg ? `No stretch has ${seg.minTrains} trains yet.` : 'Not in these stats yet (update the server).'}</p>`;
+      const most = Math.max(...list.map((x) => Math.abs(x[key])));
+      return `<div class="seg head"><div>Stretch</div><div class="track"></div><div class="num">${label}</div><div class="num">a train</div></div>` +
+        list.map((x) => `<div class="seg ${cls}"><div class="name">${esc(x.from)} → ${esc(x.to)}<br><small>${x.trains} trains · ${x.lostSharePct}% lose 1+ min</small></div>
+          <div class="track"><div class="line" style="width:${(100 * Math.abs(x[key])) / most}%"></div></div>
+          <div class="num">${key === 'lostMin' ? `${x.lostMin.toLocaleString()} min` : `${x.avgGainMin} min`}</div>
+          <div class="num ${x.avgGainMin > 0 ? 'down' : 'up'}">${x.avgGainMin > 0 ? '+' : ''}${x.avgGainMin}</div></div>`).join('');
+    };
+    $('worst').innerHTML = segList(seg?.worst?.slice(0, 12), '', 'lostMin', 'Lost in all');
+    $('recovery').innerHTML = segList(seg?.recovery?.slice(0, 6), 'rec', 'avgGainMin', 'Made up');
+
+    // Routes: last stop against every station.
+    $('routes').innerHTML = `<tr><th>Route</th><th>Trains</th><th>Last stop</th><th>Every station</th><th>Gap</th><th>Typical, end</th></tr>` +
+      s.byRoute.map((r) => { const g = r.stations ? Math.round(r.stations.onTimePct - r.onTimePct) : null;
+        return `<tr><td>${esc(r.origin)} → ${esc(r.destination)}</td><td>${r.trains}</td><td>${pct(r.onTimePct)}</td><td>${pct(r.stations?.onTimePct)}</td>
+          <td class="${g > 10 ? 'down' : ''}">${g == null ? '–' : (g > 0 ? '+' : '') + g}</td><td>${min(r.medianLateMin)} min</td></tr>`; }).join('');
+  }
+  $('days').addEventListener('change', load);
+  load();
+</script>
+</body>
+</html>

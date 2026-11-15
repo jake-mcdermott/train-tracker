@@ -6,8 +6,10 @@
 //   npm run fonts
 //
 // Only the Latin character sets are kept (that covers English and Irish,
-// fadas included). Bungee is only used for the header ("Jake McDermott /
-// trains"), so just those letters are fetched, which makes it tiny.
+// fadas included). Bungee is only used for the header and map title
+// ("jake.ie / trains"), so just those characters are fetched, which makes it
+// tiny. Any character missing from this list falls back to another font, so
+// add to it if the header text changes.
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 
 const OUT = new URL('../web/src/fonts/', import.meta.url);
@@ -16,7 +18,7 @@ const UA = 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Geck
 
 const REQUESTS = [
   { family: 'Hanken Grotesk', query: 'family=Hanken+Grotesk:wght@400;500;600;700' },
-  { family: 'Bungee', query: `family=Bungee&text=${encodeURIComponent('JakeMcDrmotJAKEMCDRMOT/trainsTRAINS ')}` },
+  { family: 'Bungee', query: `family=Bungee&text=${encodeURIComponent('jake.ieJAKE.IE/trainsTRAINS McDrmotMCDRMOT')}` },
 ];
 const KEEP = new Set(['latin', 'latin-ext']);
 

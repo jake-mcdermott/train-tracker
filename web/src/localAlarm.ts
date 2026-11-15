@@ -12,13 +12,14 @@ import { toast } from './share.ts';
 const STOPS_MAX_AGE_MS = 60_000;
 const stopsCache = new Map<string, { at: number; stops: StopTime[] | null }>();
 
-async function stopsOf(code: string): Promise<StopTime[] | null> {
-  const hit = stopsCache.get(code);
+async function stopsOf(code: string, date: string): Promise<StopTime[] | null> {
+  const key = `${date}|${code}`;
+  const hit = stopsCache.get(key);
   if (hit && Date.now() - hit.at < STOPS_MAX_AGE_MS) return hit.stops;
   try {
-    const res = await fetch(api(`trains/${encodeURIComponent(code)}/movements`));
+    const res = await fetch(api(`trains/${encodeURIComponent(code)}/movements?date=${encodeURIComponent(date)}`));
     const stops = res.ok ? ((await res.json()) as MovementsResponse).stops : null;
-    stopsCache.set(code, { at: Date.now(), stops });
+    stopsCache.set(key, { at: Date.now(), stops });
     return stops;
   } catch {
     return hit?.stops ?? null;
@@ -61,14 +62,18 @@ export async function checkAlarms(trainOf: (code: string, date: string) => Train
     const now = Date.now();
     for (const a of allAlarms()) {
       const t = trainOf(a.code, a.date);
-      if (!t) {
+      // Set before the train started: it isn't missing until a while after it's due to.
+      const notStarted = !t && a.starts != null && now < a.starts + GONE_MS;
+      if (!t && !notStarted) {
         const since = missingSince.get(a.id) ?? now;
         missingSince.set(a.id, since);
         if (now - since > GONE_MS) forgetAlarm(a.code, a.date);
         continue;
       }
       missingSince.delete(a.id);
-      const stops = await stopsOf(a.code);
+      // Push alarms are the server's job; nothing to tidy before the train has started.
+      if (!t && !a.local) continue;
+      const stops = await stopsOf(a.code, a.date);
       const stop = stops?.find((s) => s.nodeId === a.station && s.kind !== 'timing' && s.kind !== 'origin');
       if (!stops || !stop) continue;
       const state = stageNow(stop, t, a.station, now, stops);

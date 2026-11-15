@@ -17,6 +17,8 @@ export interface SetAlarm {
   local?: boolean;
   /** Local alarms: last stage alerted (index into STAGES); undefined until first checked. */
   last?: number;
+  /** When the train is due to leave its first station (ms): set before it started, it isn't "missing" until then. */
+  starts?: number;
 }
 
 const KEY = 'tt-alarms';
@@ -178,7 +180,7 @@ async function subscription(): Promise<PushSubscriptionJSON> {
  * otherwise a local alarm, with a tip on how to get background alerts.
  * Throws only when the server says no (doesn't stop there, already there).
  */
-export async function setAlarm(code: string, date: string, station: string, stationName: string):
+export async function setAlarm(code: string, date: string, station: string, stationName: string, starts?: number):
   Promise<SetAlarm & { mins: number | null; tip: string | null }> {
   let tip: string | null = null;
   const sub = await subscription().catch((err: unknown) => {
@@ -196,7 +198,7 @@ export async function setAlarm(code: string, date: string, station: string, stat
     if (res && (res.status === 409 || res.status === 404)) throw new AlarmError(body.error ?? "Couldn't set the alert. Try again.");
     if (res?.ok && body.id) {
       // (The server replaces this browser's earlier alarm on the same train itself.)
-      const set = { id: body.id, station, stationName: body.stationName ?? stationName };
+      const set: SetAlarm = { id: body.id, station, stationName: body.stationName ?? stationName, ...(starts ? { starts } : {}) };
       const all = load();
       all[keyOf(code, date)] = { ...set, at: Date.now() };
       save(all);
@@ -207,7 +209,7 @@ export async function setAlarm(code: string, date: string, station: string, stat
   // Local: this page watches the train while it's open.
   const old = alarmFor(code, date);
   if (old && !old.local) void fetch(api(`alarms/${encodeURIComponent(old.id)}`), { method: 'DELETE' }).catch(() => {});
-  const set: SetAlarm = { id: `local-${Math.random().toString(36).slice(2, 10)}`, station, stationName, local: true };
+  const set: SetAlarm = { id: `local-${Math.random().toString(36).slice(2, 10)}`, station, stationName, local: true, ...(starts ? { starts } : {}) };
   const all = load();
   all[keyOf(code, date)] = { ...set, at: Date.now() };
   save(all);

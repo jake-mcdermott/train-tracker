@@ -21,7 +21,7 @@ test('the trace keeps each change, skips repeats, and notes when a train leaves 
   const e = trace.get('p745');
   assert.equal(e.length, 3);
   assert.match(e[0]!.position, /^DCDRA>CNLLY moving/);
-  assert.equal(e[1]!.activity, 'departed North Strand Junction → Dublin Connolly');
+  assert.equal(e[1]!.activity, 'passed North Strand Junction → Dublin Connolly');
   assert.equal(e[2]!.status, 'gone');
   // Older than two hours: forgotten.
   trace.record([], t0 + 3 * 60 * 60_000, 'poll');

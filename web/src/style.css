@@ -599,6 +599,58 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .b-lines li { display: flex; align-items: center; }
 .b-lines .swatch { background: var(--c); }
 .b-list { overflow: auto; padding: 14px var(--pad) 20px; overscroll-behavior: contain; }
+
+/* ── A journey with a change, opened from "Going to…": its own page in the panel ── */
+.jd-back-row { margin: 0 0 10px; }
+.jd-back {
+  display: inline-flex; align-items: center; gap: 5px; margin-left: -6px; padding: 4px 8px 4px 4px; border: 0; border-radius: 6px;
+  background: none; color: var(--sign-muted); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer;
+}
+.jd-back:hover { color: var(--sign-ink); background: rgb(255 255 255 / 0.08); }
+.jd-back:focus-visible { outline: 2px solid var(--sign-ink); outline-offset: 2px; }
+.jd-title { margin: 0; font-family: var(--font-map); font-size: 24px; font-weight: 700; line-height: 1.15; letter-spacing: -0.02em; text-wrap: balance; }
+.jd-title .jd-to { color: var(--sign-muted); font-weight: 400; }
+.jd-sum { margin: 8px 0 0; font-size: 14px; color: var(--sign-muted); font-variant-numeric: tabular-nums; }
+
+.jd { list-style: none; margin: 4px 0 0; padding: 0; display: grid; gap: 0; }
+.jd-leg { display: grid; gap: 0; }
+/* Station lines: time, the map's marker, the name. The marker sits on the line's colour. */
+.jd-stop { display: grid; grid-template-columns: 3.4em 24px minmax(0, 1fr); align-items: center; gap: 10px; min-height: 34px; }
+.jd-time { font-weight: 700; font-variant-numeric: tabular-nums; }
+.jd-place { font-weight: 600; min-width: 0; }
+.jd-off .jd-place { font-weight: 500; }
+.jd-stop { position: relative; }
+.jd-stop .glyph-station { position: relative; z-index: 1; justify-self: center; width: 24px; height: 16px; }
+/* The line runs on from the boarding station and into the one you get off at, under their markers. */
+.jd-stop::before { content: ''; position: absolute; left: calc(3.4em + 10px + 9px); width: 6px; background: var(--c); }
+.jd-leg > .jd-stop:first-child::before { top: 50%; bottom: 0; }
+.jd-leg > .jd-off::before { top: 0; bottom: 50%; }
+.jd-stop .glyph-station circle:first-child, .jd-stop .glyph-station rect { fill: var(--station); stroke: var(--c); stroke-width: 2.5; }
+/* The ride: the line's colour running down between the two stations, and the train to take. */
+.jd-train {
+  display: grid; grid-template-columns: 3.4em 24px minmax(0, 1fr) auto; align-items: center; gap: 10px;
+  width: 100%; min-height: 64px; padding: 0; border: 0; border-radius: 8px; background: none; color: inherit;
+  font: inherit; text-align: left; cursor: pointer;
+}
+.jd-train:hover { background: var(--hover); }
+.jd-train:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+.jd-rail { grid-column: 2; justify-self: center; align-self: stretch; width: 6px; background: var(--c); }
+.jd-train-text { grid-column: 3; display: grid; gap: 2px; min-width: 0; }
+.jd-train-text b { font-weight: 600; }
+.jd-train-text span { color: var(--muted); font-size: 13px; }
+.jd-go { grid-column: 4; display: grid; place-items: center; padding-right: 8px; color: var(--muted); }
+.jd-train.live .jd-go .glyph-train path { fill: var(--t-train); stroke: var(--train-edge); stroke-width: 1.8; }
+/* The change: a gap in the line, with how long you have. */
+.jd-change {
+  display: flex; align-items: center; gap: 10px; margin: 10px 0; padding: 10px 12px; border-radius: 10px;
+  background: var(--hover); font-size: 14px;
+}
+.jd-change b { font-weight: 700; }
+.jd-change-text { display: grid; gap: 1px; }
+.jd-change-text span { color: var(--muted); font-size: 13px; }
+.jd-change-icon { display: grid; color: var(--muted); }
+.jd-note { margin: 16px 0 0; font-size: 12.5px; color: var(--muted); }
+@media (pointer: coarse) { .jd-back { min-height: 40px; } }
 .b-span { margin: 0 0 6px; font-size: 13px; color: var(--muted); }
 .b-empty { margin: 4px 0; color: var(--muted); font-size: 14px; }
 .b-rows { list-style: none; margin: 0 -10px; padding: 0; }
@@ -607,12 +659,15 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
   min-height: 48px; padding: 6px 10px; border-radius: 0; font-variant-numeric: tabular-nums;
 }
 .b-row + .b-row { box-shadow: 0 -1px 0 var(--rule-soft); }
-.b-row.live { cursor: pointer; }
-.b-row.live:hover, .b-row.live:focus-visible { background: var(--hover); box-shadow: none; outline: none; }
-.b-row.live:hover + .b-row, .b-row.live:focus-visible + .b-row { box-shadow: none; }
-.b-row.live:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
+/* Live trains (on the map) and ones not running yet (opened from the timetable) both open on tap. */
+.b-row.live, .b-row.sched { cursor: pointer; }
+.b-row.live:hover, .b-row.live:focus-visible, .b-row.sched:hover, .b-row.sched:focus-visible { background: var(--hover); box-shadow: none; outline: none; }
+.b-row.live:hover + .b-row, .b-row.live:focus-visible + .b-row, .b-row.sched:hover + .b-row, .b-row.sched:focus-visible + .b-row { box-shadow: none; }
+.b-row.live:focus-visible, .b-row.sched:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .b-time { font-size: 15px; font-weight: 700; }
 .b-bar { align-self: stretch; margin: 4px 0; border-radius: 0; background: var(--c); }
+/* A journey with a change: the first train's line, then the second's. */
+.j-change .b-bar { background: linear-gradient(var(--c) 50%, var(--c2, var(--c)) 50%); }
 .b-dest { min-width: 0; display: grid; }
 .b-dest-name { font-family: var(--font-map); font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .b-late { font-size: 12px; font-weight: 600; color: #c4470a; }
@@ -622,6 +677,19 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .b-live .glyph-train path { stroke: var(--train-edge); stroke-width: 1.8; }
 /* A second group under the first ("At the platform", then "Leaving…"; live, then the timetable). */
 .b-rows + .b-span, .b-rows + .b-empty { margin-top: 18px; }
+/* "Show later trains": the rest of the day from the timetable, under the live board. */
+.b-more { margin: 16px 0 4px; }
+.b-rows + .b-more { margin-top: 18px; }
+.b-more-btn {
+  /* The same outline button as "Alert me" and "Share", on the light part of the panel. */
+  display: inline-flex; align-items: center; gap: 7px;
+  font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; border-radius: 6px; min-height: 36px; padding: 0 14px 0 11px;
+  background: none; color: var(--ink); border: 1.5px solid color-mix(in srgb, var(--ink) 30%, transparent);
+}
+.b-more-btn svg { flex: none; }
+.b-more-btn:hover { background: var(--hover); }
+.b-more-btn:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+@media (pointer: coarse) { .b-more-btn { min-height: 40px; } }
 .b-row.here .b-due { color: var(--ink); font-weight: 600; }
 
 /* ── Map furniture: title block, Bull Island, Poolbeg ── */
@@ -824,4 +892,32 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .j-sug-lines i { display: block; width: 14px; height: 5px; border-radius: 3px; background: var(--c); }
 .j-sug.on, .j-sug:hover { background: var(--hover); }
 .j-sub { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* "Going to…": one list of journeys, direct or with a change. Arrival on the left, countdown to leaving on the right. */
+.j-row { grid-template-columns: 6px 1fr 54px 78px 22px; min-height: 56px; }
+.j-takes { font-size: 14px; color: var(--muted); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
+/* "⇄ Connolly, 8 min" or "Direct": one line, whatever the row. */
+.j-row .j-sub { display: flex; align-items: center; gap: 5px; min-width: 0; }
+.j-row .j-sub span { overflow: hidden; text-overflow: ellipsis; }
+.j-chg { flex: none; color: var(--muted); }
+/* Column heads over the list: "Arrives" over the times, "Leaves in" over the countdowns. */
+.j-heads {
+  display: grid; grid-template-columns: 6px 1fr 54px 78px 22px; column-gap: 12px;
+  margin: 0 -10px 2px; padding: 0 10px; font-size: 12.5px; color: var(--muted);
+}
+.j-heads span:nth-child(3), .j-heads span:nth-child(4) { text-align: right; }
+.j-arr { font-family: var(--font-map); font-size: 18px; font-weight: 700; white-space: nowrap; }
+.j-count { display: grid; justify-items: end; font-size: 18px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* When it leaves, under the countdown; late: the timetabled time struck through, then the new one. */
+.j-at { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.j-at s { opacity: 0.75; }
+.j-at.late { color: #c4470a; }
+:root[data-theme="dark"] .j-at.late { color: #ff922b; }
+.j-count.soon { color: #c4470a; }
+.j-count.now { color: #d0312d; }
+:root[data-theme="dark"] .j-count.soon { color: #ff922b; }
+:root[data-theme="dark"] .j-count.now { color: #ff6b6b; }
+/* "Show changes", under "Going to…" on the station sign. */
+.j-opt { display: inline-flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 14px; color: var(--sign-ink); cursor: pointer; }
+.j-opt-box { width: 18px; height: 18px; margin: 0; accent-color: var(--sign-ink); cursor: pointer; }
+@media (pointer: coarse) { .j-opt { min-height: 40px; margin-top: 4px; } }
 @media (pointer: coarse) { .j-go, .j-clear { min-height: 40px; } .j-field { height: 44px; } .j-sug { min-height: 52px; } }

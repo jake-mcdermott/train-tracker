@@ -51,10 +51,11 @@ test('off-map places resolve to the gateway they enter the map by', () => {
   assert.equal(idx.byName('Carrick-on-Shannon')?.id, 'CKOSH');
   assert.equal(idx.byName('Dromod')?.id, 'DRMOD');
   assert.equal(idx.place('Belfast'), 'DDALK');
-  assert.equal(idx.place('Cork'), 'PTLSE');
+  assert.equal(idx.place('Cork'), 'J_CRK'); // past Portlaoise
+  assert.equal(idx.place('Lisduff'), 'J_CRK');
   assert.equal(idx.place('Galway'), 'J_ATH'); // splits off at Portarlington
   assert.equal(idx.place('Westport'), 'J_ATH');
-  assert.equal(idx.place('Rosslare Europort'), 'WLOW');
+  assert.equal(idx.place('Rosslare Europort'), 'GSTNS');
   assert.equal(idx.place('Dublin Connolly'), 'CNLLY'); // stations win over gateways
   assert.equal(idx.place('Narnia'), undefined);
 });
@@ -89,4 +90,14 @@ test('station codes are learned from Irish Rail by name, else by position', () =
   assert.equal(idx.apiCode('CNLLY'), 'CNLLY');
   assert.equal(idx.byCode('TARAS')?.id, 'TARA');
   assert.ok(r.unmatched.includes('HOWTH'));
+});
+
+test('issues the server has already corrected are not shown to riders', async () => {
+  const { shownIssues } = await import('./types.ts');
+  const issues = [
+    { kind: 'implausible-early' as const, message: 'Reported 12 min early' }, // e.g. Rosslare trains, padded into Dublin
+    { kind: 'before-schedule' as const, message: '' },
+    { kind: 'stale' as const, message: '' },
+  ];
+  assert.deepEqual(shownIssues(issues).map((i) => i.kind), ['stale']);
 });

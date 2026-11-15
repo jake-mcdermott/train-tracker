@@ -53,6 +53,16 @@ export class StateTracker {
   private unknown = new Set<string>();
   /** Per train: when it was first reported at each place that isn't on the map (normalised name → ISO). */
   private passedPlaces = new Map<string, Map<string, string>>();
+  /** Trains that have left the map (their last map station was forgotten): they don't come back on from their origin. */
+  private leftMap = new Set<string>();
+  /** When each train dropped out of the feed (it's forgotten once it has been gone `graceMs`). */
+  private missingSince = new Map<string, number>();
+  /**
+   * How long a train missing from the feed is remembered: long enough to cover
+   * the feed dropping a running train for a poll or two (see hold.ts), so it
+   * carries on from where it was when it comes back.
+   */
+  graceMs = 3 * 60_000;
   /** Called each time a train is first reported at an off-map place (feeds the PlaceBook). */
   onPlaceReport?: (name: string) => void;
   /** Called once per place name Irish Rail uses that isn't on the map (e.g. a junction). */
@@ -61,7 +71,8 @@ export class StateTracker {
   rememberStation(trainKey: string, id: string) { this.lastStation.set(trainKey, id); }
   lastStationOf(trainKey: string) { return this.lastStation.get(trainKey); }
   /** It has left the map: its last map station no longer says where it is. */
-  forgetStation(trainKey: string) { this.lastStation.delete(trainKey); }
+  forgetStation(trainKey: string) { this.lastStation.delete(trainKey); this.leftMap.add(trainKey); }
+  hasLeftMap(trainKey: string) { return this.leftMap.has(trainKey); }
   /** First time the feed put this train at an off-map place (a junction, a timing point). */
   notePassed(trainKey: string, place: string, now: string) {
     let m = this.passedPlaces.get(trainKey);
@@ -83,11 +94,17 @@ export class StateTracker {
     return now;
   }
 
-  /** Drop trains not present in the latest snapshot. */
-  retain(trainKeys: Set<string>) {
-    for (const k of this.seen.keys()) if (!trainKeys.has(k)) this.seen.delete(k);
-    for (const k of this.lastStation.keys()) if (!trainKeys.has(k)) this.lastStation.delete(k);
-    for (const k of this.passedPlaces.keys()) if (!trainKeys.has(k)) this.passedPlaces.delete(k);
+  /** Forget trains that have been missing from the feed for longer than `graceMs`. */
+  retain(trainKeys: Set<string>, nowMs = Date.now()) {
+    for (const k of trainKeys) this.missingSince.delete(k);
+    const known = new Set([...this.seen.keys(), ...this.lastStation.keys(), ...this.passedPlaces.keys(), ...this.leftMap]);
+    for (const k of known) {
+      if (trainKeys.has(k)) continue;
+      const since = this.missingSince.get(k) ?? nowMs;
+      this.missingSince.set(k, since);
+      if (nowMs - since < this.graceMs) continue;
+      this.seen.delete(k); this.lastStation.delete(k); this.passedPlaces.delete(k); this.leftMap.delete(k); this.missingSince.delete(k);
+    }
   }
 }
 
@@ -156,12 +173,24 @@ export function normaliseTrains(
     // along the line isn't reset). Seen live: "North Strand Junction" (between
     // Drumcondra and Connolly) and "Inchicore Advance Starter" (near Heuston).
     const carryOn = (unknownPlace: string, nextName: string) => {
-      // A known place beyond the map's edge (Athy, Tullamore…): it has left the map.
-      if (stations.place(unknownPlace)) { tracker.forgetStation(key); return; }
-      // Irish Rail's own position for it is nowhere near the map (e.g. "Clonydonnin",
-      // a signal between Clara and Athlone): it has left the map too.
-      if (lat && lon && !stations.nearest(lat, lon, OFF_MAP_KM)) { tracker.forgetStation(key); return; }
-      const last = tracker.lastStationOf(key);
+      // No map station yet. It has just left its first one before we saw it
+      // leave (D416, 3 Nov: "Arrived North Strand Junction next stop
+      // Drumcondra" straight out of Connolly): Irish Rail's position is still
+      // that station's. Or it's coming onto the map from an off-map origin
+      // (A221 from Cork: "Departed Lisduff next stop Portlaoise"): from where
+      // its line comes onto the map. Never for a train that has left the map.
+      const fresh = !tracker.lastStationOf(key) && !tracker.hasLeftMap(key);
+      const nextOnMap = resolve(nextName);
+      const snapped = fresh && lat && lon ? stations.nearest(lat, lon, 1)?.id : undefined;
+      const edge = fresh && !snapped && nextOnMap && parsed.origin && !resolve(parsed.origin) ? stations.place(parsed.origin) : undefined;
+      if (!edge) {
+        // A known place beyond the map's edge (Athy, Tullamore…): it has left the map.
+        if (stations.place(unknownPlace)) { tracker.forgetStation(key); return; }
+        // Irish Rail's own position for it is nowhere near the map (e.g. "Clonydonnin",
+        // a signal between Clara and Athlone): it has left the map too.
+        if (lat && lon && !stations.nearest(lat, lon, OFF_MAP_KM)) { tracker.forgetStation(key); return; }
+      }
+      const last = tracker.lastStationOf(key) ?? snapped ?? edge;
       const next = towards(nextName, last);
       // Only between two mapped stations. Heading somewhere off the map (e.g.
       // Kildare, then "Departed Monasterevin"), the train has left the map.
@@ -170,18 +199,32 @@ export function normaliseTrains(
       // When it got there pins it on the map, once the timetable says where that is.
       tracker.notePassed(key, unknownPlace, now);
       fromId = last; toId = next; moving = true; stateKind = 'departed';
+      // Not a stop: it's passing there, on its way to its next stop.
+      a = { kind: 'passed', at: unknownPlace, next: nextName };
     };
     if (a.kind === 'departed') {
-      fromId = resolve(a.from) ?? junctionNamed(a.from);
-      toId = towards(a.next, fromId);
+      const { from, next } = a;
+      fromId = resolve(from) ?? junctionNamed(from);
+      toId = towards(next, fromId);
+      // At a junction on the map (Glasnevin, Islandbridge…): passing, not a stop.
+      if (fromId && !resolve(from)) a = { kind: 'passed', at: from, next };
       // Coming onto the map (left Tullamore, next stop Portarlington): in from where its line enters.
-      const entry = !fromId && resolve(a.next) ? stations.place(a.from) : undefined;
-      if (entry && entry !== resolve(a.next)) { fromId = entry; toId = resolve(a.next); }
+      const entry = !fromId && resolve(next) ? stations.place(from) : undefined;
+      if (entry && entry !== resolve(next)) { fromId = entry; toId = resolve(next); }
       moving = true;
-      if (!fromId) carryOn(a.from, a.next);
+      if (!fromId) carryOn(from, next);
     } else if (a.kind === 'arrived') {
       fromId = resolve(a.at) ?? junctionNamed(a.at);
       toId = resolve(a.next) ?? fromId;
+      if (fromId && !resolve(a.at)) {
+        // "Arrived" at a junction on the map: trains don't stop at junctions, so it's
+        // passing it, heading for its next stop. (Left standing there, it would be
+        // drawn as stopped at a place with no station marker, and so not drawn at all.)
+        toId = towards(a.next, fromId) ?? toId;
+        moving = toId !== fromId;
+        stateKind = 'departed';
+        a = { kind: 'passed', at: a.at, next: a.next };
+      }
       if (!fromId) carryOn(a.at, a.next);
     } else if (a.kind === 'expected') {
       // Not started yet: shown only at its own first station, and only shortly
@@ -198,7 +241,9 @@ export function normaliseTrains(
       toId = fromId;
     }
 
-    const named = a.kind === 'departed' ? resolve(a.from) : a.kind === 'arrived' || a.kind === 'terminated' ? resolve(a.at) : undefined;
+    // Waiting at its first station counts too: if the next report is a junction
+    // just outside it, the train carries on from there.
+    const named = a.kind === 'departed' ? resolve(a.from) : a.kind === 'arrived' || a.kind === 'terminated' ? resolve(a.at) : a.kind === 'expected' ? fromId : undefined;
     if (named) tracker.rememberStation(key, named);
 
     let position: Train['position'] = null;
@@ -238,7 +283,7 @@ export function normaliseTrains(
       publicMessage: r.PublicMessage,
     };
   });
-  tracker.retain(keys);
+  tracker.retain(keys, Date.parse(now));
   return trains;
 }
 

@@ -1,4 +1,5 @@
 import type { MovementsResponse, Network, StopTime, Train } from '@tt/shared';
+import { shownIssues } from '@tt/shared';
 import { clock, esc, lateClass, shortName } from './format.ts';
 import { lastEvent, STOCK_NAME, stockFor, trainKind, type Stock } from './describe.ts';
 import { attachSheet } from './sheet.ts';
@@ -26,6 +27,37 @@ export interface PanelDeps {
 }
 
 type Stops = StopTime[] | 'loading' | 'none';
+
+// Stop lists already fetched, by train and day, shared by every panel: a train opened
+// again shows its stops at once (and refreshes them behind), and a fetch started early
+// by prefetch() (a finger touching the train) is picked up rather than repeated.
+const stopsCache = new Map<string, { at: number; stops: StopTime[] | 'none' }>();
+const stopsInflight = new Map<string, Promise<StopTime[] | 'none'>>();
+const stopsKey = (code: string, date: string | undefined) => `${code}|${date ?? ''}`;
+
+/** A train's stops: the saved copy if younger than maxAgeMs, else fetched (once, however many ask). */
+function fetchStops(code: string, date: string | undefined, maxAgeMs = 0): Promise<StopTime[] | 'none'> {
+  const k = stopsKey(code, date);
+  const hit = stopsCache.get(k);
+  if (hit && Date.now() - hit.at < maxAgeMs) return Promise.resolve(hit.stops);
+  let p = stopsInflight.get(k);
+  if (!p) {
+    p = (async () => {
+      try {
+        // With its date, so a train that hasn't started yet is found from the timetable.
+        const res = await fetch(api(`trains/${encodeURIComponent(code)}/movements${date ? `?date=${encodeURIComponent(date)}` : ''}`));
+        const stops = res.ok ? ((await res.json()) as MovementsResponse).stops : 'none';
+        stopsCache.set(k, { at: Date.now(), stops });
+        if (stopsCache.size > 100) stopsCache.delete(stopsCache.keys().next().value!);
+        return stops;
+      } finally {
+        stopsInflight.delete(k);
+      }
+    })();
+    stopsInflight.set(k, p);
+  }
+  return p;
+}
 
 /** Photo shown at the top of the panel; files come from `npm run photos` (see describe.ts for which). */
 const FOCUS: Record<Stock, string> = { dart: '50% 55%', '29000': '25% 62%', '22000': '50% 55%', mk4: '62% 52%', enterprise: '48% 55%' };
@@ -107,7 +139,7 @@ export function createPanel(d: PanelDeps) {
   head.addEventListener('click', (e) => {
     const t = e.target as Element;
     if (t.closest('[data-alarm-btn]')) toggleAlarm();
-    else if (t.closest('[data-share-btn]')) void shareCurrent(`Jake McDermott / trains: ${head.querySelector('h3')?.textContent?.trim() ?? ''}`);
+    else if (t.closest('[data-share-btn]')) void shareCurrent(`jake.ie/trains: ${head.querySelector('h3')?.textContent?.trim() ?? ''}`);
   });
   function toggleAlarm() {
     if (!Array.isArray(stops)) { toast(stops === 'loading' ? 'Loading stops…' : "Alerts aren't available for this train."); return; }
@@ -141,7 +173,9 @@ export function createPanel(d: PanelDeps) {
     list.classList.add('busy');
     try {
       const stopName = Array.isArray(stops) ? stops.find((s) => s.nodeId === stopId)?.name : undefined;
-      const set = await setAlarm(c.t.code, c.t.date, stopId, shortName(stopName ?? stopId));
+      // When it's due to start, so an alert set before it leaves isn't dropped as "missing".
+      const starts = Array.isArray(stops) ? Date.parse(stops[0]?.scheduledDeparture ?? '') : NaN;
+      const set = await setAlarm(c.t.code, c.t.date, stopId, shortName(stopName ?? stopId), Number.isFinite(starts) ? starts : undefined);
       picking = false;
       if (set.local) {
         // No background push here: say so plainly, with the one fix if there is one.
@@ -169,13 +203,14 @@ export function createPanel(d: PanelDeps) {
     renderStops();
   }
 
-  async function loadStops() {
+  /** maxAgeMs: on opening, a copy fetched moments ago (by prefetch) will do; the 30 s refresh always fetches. */
+  async function loadStops(maxAgeMs = 0) {
     if (!code) return;
     const want = code;
     try {
-      const res = await fetch(api(`trains/${encodeURIComponent(want)}/movements`));
+      const got = await fetchStops(want, d.getTrain(want)?.date, maxAgeMs);
       if (want !== code) return;
-      stops = res.ok ? ((await res.json()) as MovementsResponse).stops : 'none';
+      stops = got;
       if (Array.isArray(stops)) d.onStops?.(want, stops);
     } catch {
       if (want === code && stops === 'loading') stops = 'none';
@@ -185,12 +220,16 @@ export function createPanel(d: PanelDeps) {
   }
 
   function open(c: string) {
-    if (code !== c) { stops = 'loading'; picking = false; }
+    if (code !== c) {
+      // Opened before: show the stops from last time straight away; they refresh just after.
+      stops = stopsCache.get(stopsKey(c, d.getTrain(c)?.date))?.stops ?? 'loading';
+      picking = false;
+    }
     code = c;
     sheet.show();
     clearInterval(stopsTimer);
-    stopsTimer = window.setInterval(loadStops, 30_000);
-    void loadStops();
+    stopsTimer = window.setInterval(() => void loadStops(), 30_000);
+    void loadStops(10_000);
     refresh();
     d.onChange(code);
   }
@@ -239,7 +278,7 @@ export function createPanel(d: PanelDeps) {
     renderPhoto(t);
     const line = d.lineFor(t.code);
     const late = lateLabel(t.lateMins);
-    const issue = t.issues[0];
+    const issue = shownIssues(t.issues)[0];
     head.style.setProperty('--c', line?.colour ?? 'var(--ink)');
     head.innerHTML = `
       <h3 class="t-dest"><span class="t-to">To</span> ${esc(shortName(t.destination ?? '?'))}</h3>
@@ -248,7 +287,7 @@ export function createPanel(d: PanelDeps) {
         ${late ? `<span class="t-late ${lateClass(t.lateMins)}">${late}</span>` : ''}
       </div>
       <div class="t-actions">${alertButton(t)}<button class="t-share" type="button" data-share-btn aria-label="Share this train">${SHARE_ICON}<span>Share</span></button></div>
-      ${issue ? `<p class="t-issue" title="${esc(t.issues.map((i) => i.message).join('\n\n'))}">${issue.kind === 'stale' ? 'No recent update, so its position may be out of date.' : issue.kind === 'lost' ? esc(issue.message) : 'Irish Rail\'s data for this train looks wrong.'}</p>` : ''}`;
+      ${issue ? `<p class="t-issue" title="${esc(shownIssues(t.issues).map((i) => i.message).join('\n\n'))}">${issue.kind === 'stale' ? 'No recent update, so its position may be out of date.' : issue.kind === 'lost' ? esc(issue.message) : 'Irish Rail\'s data for this train looks wrong.'}</p>` : ''}`;
   }
 
   /** What happens next, and when: the panel's headline number. */
@@ -282,17 +321,21 @@ export function createPanel(d: PanelDeps) {
       place = shortName(a.at);
       side = dep && Date.parse(dep) > Date.now() ? `leaves ${relative(dep)}` : 'leaving now';
     } else if (a.kind === 'expected') {
-      const dep = t.timing?.expectedDeparture ?? t.timing?.scheduledDeparture ?? stopFor(pos?.fromId)?.scheduledDeparture;
-      const sched = t.timing?.scheduledDeparture ?? stopFor(pos?.fromId)?.scheduledDeparture ?? dep;
-      place = shortName(a.at);
+      // Not on the map yet (opened from a station's timetable): its first stop's times.
+      const first = !pos && Array.isArray(stops) ? stops[0] : undefined;
+      const dep = t.timing?.expectedDeparture ?? t.timing?.scheduledDeparture ?? stopFor(pos?.fromId)?.scheduledDeparture
+        ?? first?.expectedDeparture ?? first?.scheduledDeparture;
+      const sched = t.timing?.scheduledDeparture ?? stopFor(pos?.fromId)?.scheduledDeparture ?? first?.scheduledDeparture ?? dep;
+      const at = a.departureTime || (sched ? clock(sched) : '');
+      place = shortName(a.at || first?.name || '');
       const late = minsOverdue(dep, sched);
       if (late) {
         // Should have started by now, and Irish Rail hasn't reported it leaving.
-        label = `Due to leave at ${a.departureTime} from`;
+        label = `Due to leave at ${at} from`;
         side = `${late} min late`;
         sideLate = true;
       } else {
-        label = `Leaves at ${a.departureTime} from`;
+        label = `Leaves at ${at} from`;
         side = dep ? relative(dep) : '';
       }
     } else if (a.kind === 'terminated') {
@@ -432,5 +475,10 @@ export function createPanel(d: PanelDeps) {
   // Keep "in 3 min" and "Left X 2 min ago" fresh between polls.
   setInterval(() => { renderNow(); renderStops(); }, 15_000);
 
-  return { open, close, refresh, get selected() { return code; } };
+  /** Start fetching a train's stops before it's opened: called as a finger touches it (or a mouse is over it). */
+  function prefetch(c: string) {
+    void fetchStops(c, d.getTrain(c)?.date, 10_000).catch(() => {});
+  }
+
+  return { open, close, refresh, prefetch, get selected() { return code; } };
 }

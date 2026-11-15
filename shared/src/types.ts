@@ -145,6 +145,16 @@ export type TrainIssueKind =
   /** "Departed X, next stop Y" unchanged for a long time — the feed has stopped updating this train. */
   | 'stale';
 
+/**
+ * Issues the server has already corrected for (an early "running" report is
+ * shown waiting at its first station; an implausibly early lateness is
+ * dropped). Nothing left for the rider to worry about, so the map and panel
+ * don't flag them; they stay in /api/hidden and the trace.
+ */
+export const QUIET_ISSUES: ReadonlySet<TrainIssueKind> = new Set(['before-schedule', 'implausible-early']);
+/** The issues worth showing a rider. */
+export const shownIssues = (issues: readonly TrainIssue[]) => issues.filter((i) => !QUIET_ISSUES.has(i.kind));
+
 export interface TrainIssue {
   kind: TrainIssueKind;
   /** Plain-English explanation for the UI. */
@@ -276,6 +286,28 @@ export interface JourneyOption {
   timetabled?: boolean;
 }
 
+/** One train of a journey with a change: boarded at `from`, left at `to` (map station ids). */
+export interface ConnectionLeg extends JourneyOption {
+  from: string;
+  to: string;
+}
+
+/** A journey with one change of train: A → `via` on the first leg, `via` → B on the second. */
+export interface ConnectionOption {
+  legs: [ConnectionLeg, ConnectionLeg];
+  /** The station you change at (map id). */
+  via: string;
+  /** Minutes between arriving at `via` and the next train leaving it. */
+  changeMins: number;
+  /** Leaves the first station, and reaches the last (ISO). */
+  departs: string;
+  arrives: string;
+  /** Door to door, minutes. */
+  minutes: number;
+  /** From the published timetable (no live times yet). */
+  timetabled: boolean;
+}
+
 export interface JourneyResponse {
   from: string;
   to: string;
@@ -287,6 +319,29 @@ export interface JourneyResponse {
   journeys: JourneyOption[];
   /** Trains leaving the first station that don't stop at the second. */
   notStopping: { trainCode: string; destination: string; departs: string | null }[];
+  /** Journeys with one change of train, where they beat (or stand in for) a direct train. */
+  connections?: ConnectionOption[];
+}
+
+/** A departure from the published timetable (beyond what Irish Rail's live board covers). */
+export interface TimetableDeparture {
+  trainCode: string;
+  /** Irish Rail's date, "01 Nov 2026". */
+  date: string;
+  origin: string;
+  destination: string;
+  /** "HH:MM" it leaves its first station. */
+  originTime: string;
+  /** Leaves this station (scheduled). ISO. */
+  departs: string;
+}
+
+/** The rest of the day at a station, from the timetable (/api/stations/:code/timetable). */
+export interface StationTimetable {
+  code: string;
+  from: string;
+  until: string;
+  departures: TimetableDeparture[];
 }
 
 export interface StationBoard {

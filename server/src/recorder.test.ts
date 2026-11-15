@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Train } from '@tt/shared';
 import { parseMovementsXml } from './movements.ts';
-import { isoDate, Recorder, SETTLE_MS, VANISHED_MS } from './recorder.ts';
+import { ARRIVAL_GRACE_MS, isoDate, Recorder, segmentStats, SETTLE_MS, VANISHED_MS, type RunStop } from './recorder.ts';
 import { stations } from './trains.ts';
 
 const a902 = parseMovementsXml(readFileSync(new URL('../fixtures/movements/A902.xml', import.meta.url), 'utf8'), stations);
@@ -108,11 +108,250 @@ test('the stats summary counts trusted trains at their last stop', async () => {
   rec.save(f('A3', 'intercity'), stops(-60), 'terminated', now); // early: counts as 0 late
   rec.save(f('A4', 'intercity', ['ahead-of-timetable']), stops(90 * 60), 'terminated', now); // untrusted: left out
   const s = rec.summary(60, now);
-  assert.deepEqual([s.recorded, s.counted, s.excluded], [4, 3, 1]);
+  assert.deepEqual([s.recorded, s.counted], [4, 3]);
+  assert.deepEqual(s.excluded, {
+    total: 1, untrusted: 1, noArrival: 0,
+    byReason: { aheadOfTimetable: 1, beforeSchedule: 0, noArrival: 0 },
+    byDestination: [{ destination: 'Sligo', outcome: 'terminated', total: 1, untrusted: 1, noArrival: 0 }],
+  });
+  assert.equal(s.measuredEarlier, 0);
   assert.equal(s.overall.onTimePct, 66.7);
   assert.equal(s.overall.avgLateMin, 7.7);
+  // Late at the end: 0 (early), 9, 14 → typical 9; 1 in 10 at least 14.
+  assert.equal(s.overall.medianLateMin, 9);
+  assert.equal(s.overall.p90LateMin, 14);
   assert.equal(s.overall.worstLateMin, 14);
   assert.equal(s.byService[0]!.service, 'intercity');
-  assert.equal(s.worstRoutes[0]!.destination, 'Sligo');
+  // Three trains isn't enough to compare a route.
+  assert.equal(s.byRoute.length, 0);
   assert.equal(s.recent.length, 4);
+});
+
+test('every figure is given by Irish Rail\'s, Switzerland\'s and Japan\'s rules, at the last stop and at every station', () => {
+  const { rec } = setup();
+  const now = Date.parse('2026-11-14T12:00:00Z');
+  const at = (hhmm: string, lateSecs = 0) => new Date(Date.parse(`2026-11-14T${hhmm}:00Z`) + lateSecs * 1000).toISOString();
+  const stop = (order: number, name: string, kind: 'origin' | 'stop' | 'timing' | 'destination', sched: string, lateSecs: number) => ({
+    ...a902[0]!, order, name, code: name.slice(0, 5).toUpperCase(), nodeId: null, kind, suspect: false,
+    scheduledArrival: kind === 'origin' ? null : at(sched), scheduledDeparture: kind === 'destination' ? null : at(sched),
+    actualArrival: kind === 'origin' ? null : at(sched, lateSecs), actualDeparture: kind === 'destination' ? null : at(sched, lateSecs),
+  });
+  const f = (code: string) => ({ code, date: '2026-11-14', service: 'commuter' as const, origin: 'Maynooth', destination: 'Dublin Connolly', originTime: '08:00', issues: new Set<string>() });
+  // Fine all the way in, then 6 min late at the last stop.
+  rec.save(f('P701'), [
+    stop(1, 'Maynooth', 'origin', '08:00', 0),
+    stop(2, 'Leixlip', 'stop', '08:05', 50), // within a minute: on time by every rule
+    stop(3, 'Clonsilla', 'stop', '08:12', 150), // 2:30: Irish and Swiss, not Japanese
+    stop(4, 'Liffey Junction', 'timing', '08:25', 400), // a timing point: not a station
+    stop(5, 'Dublin Connolly', 'destination', '08:35', 360), // 6:00: late by every rule
+  ], 'terminated', now);
+  const s = rec.summary(60, now);
+  // At its last stop the train was late, whoever's rule.
+  assert.deepEqual([s.overall.onTimePct, s.overall.swissPct, s.overall.japanPct], [0, 0, 0]);
+  // At every station: 3 readings (not Maynooth, not the timing point).
+  const st = s.stations.overall;
+  assert.deepEqual([st.stops, st.trains], [3, 1]);
+  assert.deepEqual([st.onTimePct, st.swissPct, st.japanPct], [66.7, 66.7, 33.3]);
+  assert.deepEqual(s.stations.byService.map((r) => [r.service, r.stops]), [['commuter', 3]]);
+  assert.deepEqual(s.onTimeRules, { irish: { dartCommuterMin: 5, intercityMin: 10 }, swiss: { underMin: 3 }, japan: { withinMin: 1 } });
+});
+
+test('delay is put down to the stretch between stations, or the station, where it was gained', () => {
+  const st = (name: string, arrLate: number | null, depLate: number | null): RunStop => ({ name, node: name.slice(0, 4).toUpperCase(), arrLate, depLate });
+  const runs: RunStop[][] = [
+    // Leaves Kildare 1 min late (stood 30 s too long), then loses 2 min to Heuston.
+    [st('Portlaoise', null, 0), st('Kildare', 30, 60), st('Dublin Heuston', 180, null)],
+    // Reaches Kildare 3 min early and leaves 1 min late: only the minute counts. Then loses 4 min.
+    [st('Portlaoise', null, 0), st('Kildare', -180, 60), st('Dublin Heuston', 300, null)],
+    // No time at Kildare: Portlaoise to Heuston isn't a stretch (no joining across a gap).
+    [st('Portlaoise', null, 0), st('Kildare', null, null), st('Dublin Heuston', 600, null)],
+  ];
+  const s = segmentStats(runs, 2);
+  // Kildare → Heuston: gains 2 and 4 min → 6 min lost in all, 3 a train.
+  // Portlaoise → Kildare, leaving to leaving: 1 min each, the early arrival making no difference.
+  assert.deepEqual(s.worst.map((x) => [x.from, x.to, x.trains, x.lostMin, x.avgGainMin]), [
+    ['Kildare', 'Dublin Heuston', 2, 6, 3],
+    ['Portlaoise', 'Kildare', 2, 2, 1],
+  ]);
+  assert.equal(s.worst[0]!.lostSharePct, 100);
+  assert.deepEqual([s.worst[0]!.fromNode, s.worst[0]!.toNode], ['KILD', 'DUBL']);
+  // Standing at Kildare: 30 s, and 60 s from when it was due (not from its early arrival).
+  assert.deepEqual(s.dwell.map((d) => [d.station, d.trains, d.avgGainMin]), [['Kildare', 2, 0.8]]);
+  assert.deepEqual(s.recovery, []);
+  // Too few trains: nothing compared.
+  assert.equal(segmentStats(runs).worst.length, 0);
+});
+
+test('with no arrival at the last stop, lateness is measured at the last station with a time (into Heuston, 3 Nov)', () => {
+  // 3 Nov: 254 of 300 excluded trains had no final arrival, mostly vanished trains
+  // into Heuston (A801, P205, A201, A203). Count them where they were last timed, and say where.
+  const { rec } = setup();
+  const now = Date.parse('2026-11-03T20:00:00Z');
+  const at = (hhmm: string, lateSecs = 0) => new Date(Date.parse(`2026-11-03T${hhmm}:00Z`) + lateSecs * 1000).toISOString();
+  const stop = (order: number, name: string, kind: 'origin' | 'stop' | 'timing' | 'destination', sched: string, lateSecs: number | null, suspect = false) => ({
+    ...a902[0]!, order, name, code: name.slice(0, 5).toUpperCase(), nodeId: null, kind, suspect,
+    scheduledArrival: kind === 'origin' ? null : at(sched), scheduledDeparture: kind === 'destination' ? null : at(sched),
+    actualArrival: kind === 'origin' || lateSecs == null ? null : at(sched, lateSecs),
+    actualDeparture: kind === 'destination' || lateSecs == null ? null : at(sched, lateSecs),
+  });
+  const f = (code: string, destination: string, service: Train['service'] = 'intercity') =>
+    ({ code, date: '2026-11-03', service, origin: 'Portlaoise', destination, originTime: '07:00', issues: new Set<string>() });
+  // A801: timed at Kildare (7 min late), then a timing point, then nothing at Heuston.
+  rec.save(f('A801', 'Dublin Heuston'), [
+    stop(1, 'Portlaoise', 'origin', '07:00', 60),
+    stop(2, 'Kildare', 'stop', '07:25', 7 * 60),
+    stop(3, 'Inchicore Advance Starter', 'timing', '07:50', 9 * 60),
+    stop(4, 'Dublin Heuston', 'destination', '07:55', null),
+  ], 'vanished', now);
+  // P205: only ever timed leaving its first station: nothing to go on.
+  rec.save(f('P205', 'Dublin Heuston', 'commuter'), [stop(1, 'Portlaoise', 'origin', '07:10', 0), stop(2, 'Dublin Heuston', 'destination', '08:20', null)], 'vanished', now);
+  // A suspect time at the last stop is skipped for the one before it.
+  rec.save(f('A203', 'Dublin Heuston'), [
+    stop(1, 'Portlaoise', 'origin', '09:00', 0), stop(2, 'Kildare', 'stop', '09:25', 3 * 60), stop(3, 'Dublin Heuston', 'destination', '09:55', -40 * 60, true),
+  ], 'terminated', now);
+  // A train with a real arrival is measured there as before.
+  rec.save(f('A205', 'Dublin Heuston'), [stop(1, 'Portlaoise', 'origin', '10:00', 0), stop(2, 'Dublin Heuston', 'destination', '10:55', 2 * 60)], 'terminated', now);
+
+  const s = rec.summary(60, now);
+  assert.deepEqual([s.recorded, s.counted, s.measuredEarlier], [4, 3, 2]);
+  assert.deepEqual(s.excluded, {
+    total: 1, untrusted: 0, noArrival: 1,
+    byReason: { aheadOfTimetable: 0, beforeSchedule: 0, noArrival: 1 },
+    byDestination: [{ destination: 'Dublin Heuston', outcome: 'vanished', total: 1, untrusted: 0, noArrival: 1 }],
+  });
+  const recent = new Map(s.recent.map((r) => [r.code, r]));
+  assert.deepEqual([recent.get('A801')!.lateMin, recent.get('A801')!.measuredAt], [7, 'Kildare']);
+  assert.deepEqual([recent.get('A203')!.lateMin, recent.get('A203')!.measuredAt], [3, 'Kildare']);
+  assert.deepEqual([recent.get('A205')!.lateMin, recent.get('A205')!.measuredAt], [2, null]);
+  assert.deepEqual([recent.get('P205')!.lateMin, recent.get('P205')!.measuredAt], [null, null]);
+});
+
+// 7 Nov stats: rows built like the real ones (seconds on readings, whole minutes on Irish Rail's estimates).
+function nov7() {
+  const { rec } = setup();
+  const now = Date.parse('2026-11-07T18:00:00Z');
+  const at = (hhmm: string, secs = 0) => new Date(Date.parse(`2026-11-07T${hhmm}:00Z`) + secs * 1000).toISOString();
+  const stop = (order: number, name: string, kind: 'origin' | 'stop' | 'destination', sched: string, actualSecs: number | null, suspect = false) => ({
+    ...a902[0]!, order, name, code: name.slice(0, 5).toUpperCase(), nodeId: null, kind, suspect,
+    scheduledArrival: kind === 'origin' ? null : at(sched), scheduledDeparture: kind === 'destination' ? null : at(sched),
+    actualArrival: kind === 'origin' || actualSecs == null ? null : at(sched, actualSecs),
+    actualDeparture: kind === 'destination' || actualSecs == null ? null : at(sched, actualSecs),
+  });
+  const f = (code: string, origin: string, destination: string | null, issues: string[] = [], service: Train['service'] = 'intercity') =>
+    ({ code, date: '2026-11-07', service, origin, destination, originTime: '09:20', issues: new Set(issues) });
+  return { rec, now, stop, f };
+}
+
+test('a vanished train\'s whole-minute arrival is an estimate: measured at its last timed station instead (P209, 7 Nov)', () => {
+  const { rec, now, stop, f } = nov7();
+  // P209 Portlaoise → Heuston: real readings to Kildare (+2:17), then "arrived" Heuston exactly 5:00 early.
+  rec.save(f('P209', 'Portlaoise', 'Dublin Heuston', [], 'commuter'), [
+    stop(1, 'Portlaoise', 'origin', '09:20', 34), stop(2, 'Kildare', 'stop', '09:45', 137), stop(3, 'Dublin Heuston', 'destination', '10:30', -300),
+  ], 'vanished', now);
+  // A terminated train can arrive on the minute: that's a reading, kept.
+  rec.save(f('A117', 'Belfast', 'Dublin Connolly'), [
+    stop(1, 'Belfast', 'origin', '14:00', 12), stop(2, 'Drogheda', 'stop', '15:40', 75), stop(3, 'Dublin Connolly', 'destination', '16:10', 60),
+  ], 'terminated', now);
+  // A vanished train with no readings before (all whole minutes): nothing to compare, kept.
+  rec.save(f('A505', 'Waterford', 'Dublin Heuston'), [
+    stop(1, 'Waterford', 'origin', '06:50', 0), stop(2, 'Dublin Heuston', 'destination', '09:30', -300),
+  ], 'vanished', now);
+  const s = rec.summary(60, now);
+  assert.equal(s.estimatedArrivals, 1);
+  const r = new Map(s.recent.map((x) => [x.code, x]));
+  assert.deepEqual([r.get('P209')!.lateMin, r.get('P209')!.measuredAt], [2.3, 'Kildare']);
+  assert.deepEqual([r.get('A117')!.lateMin, r.get('A117')!.measuredAt], [1, null]);
+  assert.deepEqual([r.get('A505')!.lateMin, r.get('A505')!.measuredAt], [-5, null]);
+});
+
+test('"before-schedule" trains count when their times hold up; "ahead-of-timetable" ones never do (A706, A502, 7 Nov)', () => {
+  const { rec, now, stop, f } = nov7();
+  const good = (late: number) => [stop(1, 'Dublin Heuston', 'origin', '09:25', 20), stop(2, 'Athlone', 'stop', '10:50', late), stop(3, 'Galway', 'destination', '11:55', late + 30)];
+  rec.save(f('A706', 'Dublin Heuston', 'Galway', ['before-schedule']), good(95), 'terminated', now); // empty train moved early; the run itself fine
+  rec.save(f('A502', 'Dublin Heuston', 'Waterford', ['before-schedule']), [
+    stop(1, 'Dublin Heuston', 'origin', '07:20', 30), stop(2, 'Kildare', 'stop', '07:50', 60), stop(3, 'Waterford', 'destination', '09:30', 40, true),
+  ], 'terminated', now); // a suspect stop: still excluded
+  rec.save(f('A303', 'Tralee', 'Dublin Heuston', ['before-schedule']), [
+    stop(1, 'Tralee', 'origin', '07:05', -300), stop(2, 'Dublin Heuston', 'destination', '10:30', 45),
+  ], 'terminated', now); // "left" 5 min early: the times are another run's
+  rec.save(f('A707', 'Galway', 'Dublin Heuston', ['ahead-of-timetable']), good(60), 'terminated', now);
+  // Out of order: arrives at the second stop before leaving the first.
+  rec.save(f('A705', 'Galway', 'Dublin Heuston', ['before-schedule']), [
+    stop(1, 'Galway', 'origin', '06:25', 30), stop(2, 'Athlone', 'stop', '06:20', 0), stop(3, 'Dublin Heuston', 'destination', '08:55', 60),
+  ], 'terminated', now);
+  const s = rec.summary(60, now);
+  assert.equal(s.trustedByTimes, 1);
+  assert.equal(s.counted, 1);
+  assert.deepEqual(s.excluded.byReason, { aheadOfTimetable: 1, beforeSchedule: 3, noArrival: 0 });
+});
+
+test('on time is Irish Rail\'s: within 5 min (DART, commuter) or 10 (intercity); the minute after is a near miss', () => {
+  const { rec, now, stop, f } = nov7();
+  const run = (late: number) => [stop(1, 'Bray', 'origin', '15:00', 10), stop(2, 'Howth', 'destination', '16:10', late)];
+  rec.save(f('E1', 'Bray', 'Howth', [], 'dart'), run(300), 'terminated', now); // 5:00: on time
+  rec.save(f('E2', 'Bray', 'Howth', [], 'dart'), run(359), 'terminated', now); // 5:59: late, near miss
+  rec.save(f('E3', 'Bray', 'Howth', [], 'dart'), run(360), 'terminated', now); // 6:00: late
+  rec.save(f('A1', 'Sligo', 'Dublin Connolly'), run(659), 'terminated', now); // 10:59 intercity: near miss
+  const s = rec.summary(60, now);
+  assert.deepEqual(s.onTimeRule, { dartCommuterMin: 5, intercityMin: 10 });
+  const dart = s.byService.find((x) => x.service === 'dart')!;
+  assert.deepEqual([dart.onTimePct, dart.nearMiss], [33.3, 1]);
+  assert.equal(s.overall.nearMiss, 2);
+});
+
+test('a journey with no destination in its message takes its last stop\'s', () => {
+  const { rec, now, stop, f } = nov7();
+  rec.save(f('A441', 'Limerick', null), [stop(1, 'Limerick', 'origin', '15:55', 0), stop(2, 'Limerick Junction', 'destination', '16:20', 130)], 'terminated', now);
+  assert.equal(rec.summary(60, now).recent[0]!.destination, 'Limerick Junction');
+  // Rows saved before this fix (destination null in the table) get it at query time too.
+  rec.query("UPDATE journeys SET destination = NULL");
+  assert.equal(rec.summary(60, now).recent[0]!.destination, 'Limerick Junction');
+});
+
+test('a train that drops out of the feed early waits until it should have arrived, across a restart', async () => {
+  const { mkdtempSync, rmSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const dir = mkdtempSync(join(tmpdir(), 'rec-'));
+  const t0 = Date.parse('2026-10-03T09:00:00Z');
+  // Due in Sligo three hours from now; Irish Rail has no arrival for it yet.
+  const due = new Date(t0 + 3 * 3600_000).toISOString();
+  let arrived: string | null = null;
+  const stops = () => a902.map((st, i) => (i === a902.length - 1 ? { ...st, scheduledArrival: due, expectedArrival: null, actualArrival: arrived } : st));
+  const fetched: string[] = [];
+  const deps = { fetchStops: async (code: string) => { fetched.push(code); return stops(); } };
+  try {
+    let rec = new Recorder(join(dir, 't.db'), deps);
+    rec.observe([train()], t0);
+    rec.observe([], t0 + VANISHED_MS + 60_000);
+    await rec.drain(t0 + VANISHED_MS + 60_000, 0);
+    // Not saved yet: it's waiting until it should have arrived.
+    assert.equal(rec.status(t0).journeys, 0);
+    assert.equal(rec.summary(60, t0).pending, 1);
+    rec.close();
+    // A deploy restarts the server: the waiting train is remembered.
+    rec = new Recorder(join(dir, 't.db'), deps);
+    await rec.drain(t0 + 2 * 3600_000, 0); // not due yet
+    assert.equal(fetched.length, 1);
+    arrived = new Date(t0 + 3 * 3600_000 + 7 * 60_000).toISOString(); // Irish Rail filled it in: 7 min late
+    await rec.drain(t0 + 3 * 3600_000 + ARRIVAL_GRACE_MS + 60_000, 0);
+    const [j] = rec.query<{ outcome: string; late: number }>(`SELECT j.outcome, s.arr_late AS late FROM journeys j
+      JOIN stops s ON s.date = j.date AND s.code = j.code AND s.kind = 'destination'`);
+    assert.deepEqual([j!.outcome, j!.late], ['vanished', 7 * 60]);
+    assert.equal(rec.summary(60, t0).pending, 0);
+    rec.close();
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test('vanished trains saved before they could have arrived are looked at again', async () => {
+  const { rec } = setup();
+  const t0 = Date.parse('2026-10-03T09:00:00Z');
+  // Saved as vanished with no arrival, an hour before it was due.
+  const end = { ...a902.at(-1)!, kind: 'destination' as const, scheduledArrival: new Date(t0 + 3600_000).toISOString(), actualArrival: null };
+  rec.save({ code: 'A902', date: '2026-10-03', service: 'intercity', origin: 'Dublin Connolly', destination: 'Sligo', originTime: '09:05', issues: new Set() },
+    [a902[0]!, end], 'vanished', t0);
+  assert.equal(rec.recheckVanished(t0 + 60_000), 1);
+  assert.equal(rec.status(t0).following, 1);
 });
