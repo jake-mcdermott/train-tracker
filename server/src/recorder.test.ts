@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Train } from '@tt/shared';
 import { parseMovementsXml } from './movements.ts';
-import { ARRIVAL_GRACE_MS, isoDate, Recorder, segmentStats, SETTLE_MS, VANISHED_MS, type RunStop } from './recorder.ts';
+import { ARRIVAL_GRACE_MS, isoDate, Recorder, segmentStats, SETTLE_MS, statsOf, VANISHED_MS, type RunStop } from './recorder.ts';
 import { stations } from './trains.ts';
 
 const a902 = parseMovementsXml(readFileSync(new URL('../fixtures/movements/A902.xml', import.meta.url), 'utf8'), stations);
@@ -354,4 +354,11 @@ test('vanished trains saved before they could have arrived are looked at again',
     [a902[0]!, end], 'vanished', t0);
   assert.equal(rec.recheckVanished(t0 + 60_000), 1);
   assert.equal(rec.status(t0).following, 1);
+});
+
+test('statsOf copes with hundreds of thousands of rows (Math.max(...rows) overflowed the stack on 22 Nov)', () => {
+  const rows = Array.from({ length: 300_000 }, (_, i) => ({ service: 'dart', late: i === 1234 ? 1800 : i % 400 }));
+  const r = statsOf(rows);
+  assert.equal(r.trains, 300_000);
+  assert.equal(r.worstLateMin, 30);
 });

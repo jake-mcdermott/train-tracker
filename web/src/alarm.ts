@@ -216,6 +216,15 @@ export async function setAlarm(code: string, date: string, station: string, stat
   return { ...set, mins: null, tip };
 }
 
+/**
+ * Alerts switched off (shared/src/features.ts): take down any this browser set
+ * before, everywhere (here, on the server, and their notifications), so no
+ * bell or banner is left over and nothing more arrives.
+ */
+export function retireAlarms() {
+  for (const a of allAlarms()) void clearAlarm(a.code, a.date);
+}
+
 /** Remove an alarm everywhere: this browser, the server, and its notification. */
 export async function clearAlarm(code: string, date: string) {
   const a = alarmFor(code, date);

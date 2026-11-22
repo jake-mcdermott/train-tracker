@@ -1,8 +1,9 @@
 import './fonts/fonts.css'; // self-hosted (npm run fonts)
 import './style.css';
-import { network, shownIssues, stretchY, trainName } from '@tt/shared';
+import { ALERTS, isLate, network, shownIssues, stretchY, trainDelay, trainName } from '@tt/shared';
 import type { StopTime, Train, TrainsResponse } from '@tt/shared';
 import { clock, esc, shortName } from './format.ts';
+import { delayChip } from './delay.ts';
 import { lastEvent, trainKind, trainTitle } from './describe.ts';
 import { buildGeometry, LINE_GAP, UNIT } from './geometry.ts';
 import { createStationBoard, homeStation, type ScheduledInfo } from './board.ts';
@@ -17,7 +18,7 @@ import { handleBack, readShare, setShareParam, toast } from './share.ts';
 import { openIntro } from './intro.ts';
 import { finishedMsAgo, forgetTrains, pickLine, stationOf, trainPoint, type TrainPoint } from './trainPosition.ts';
 import { api, BASE } from './base.ts';
-import { activeAlarms, alarmedStations, clearAlarm, onAlarmsChange } from './alarm.ts';
+import { activeAlarms, alarmedStations, clearAlarm, onAlarmsChange, retireAlarms } from './alarm.ts';
 import { checkAlarms } from './localAlarm.ts';
 import { BELL_PATH, INDICATOR_ARROW, INDICATOR_SCALE, LEGEND_TRAINS, stationIcon, TRAIN_SHAPE, trainIcon } from './glyphs.ts';
 
@@ -224,7 +225,7 @@ function apply(next: TrainsResponse, tag: string | null) {
   updateStatus();
   panel.refresh();
   stationBoard.refresh(); // who's at the platform may have changed
-  void checkAlarms(trainOfSnapshot); // tidy finished alerts; alert for ones this page watches itself (no push)
+  if (ALERTS) void checkAlarms(trainOfSnapshot); // tidy finished alerts; alert for ones this page watches itself (no push)
   for (const code of timetables.keys()) if (!lineFor.has(code)) timetables.delete(code);
   if (panel.selected) updateFocus(panel.selected);
   if (!snapshot.trains.length && snapshot.fetchedAt.startsWith('1970')) throw new Error('waiting for first update');
@@ -345,7 +346,8 @@ function frame() {
     if (!g) {
       g = el('g', { class: 'train', tabindex: 0, role: 'button' }, trainsLayer);
       // Invisible larger hit area so markers are easy to tap.
-      g.innerHTML = TRAIN_SHAPE + '<circle class="hit" r="12"/>';
+      // <title>: the hover label (its name and, running late, how late).
+      g.innerHTML = TRAIN_SHAPE + '<circle class="hit" r="12"/><title></title>';
       const code = t.code;
       g.addEventListener('click', (e) => pick(code, e));
       // Start fetching its stops as soon as a finger touches it (a tap takes ~100 ms to
@@ -368,8 +370,14 @@ function frame() {
     const shown = shownIssues(t.issues);
     g.classList.toggle('suspect', shown.some((i) => i.kind !== 'stale'));
     g.classList.toggle('stale', shown.some((i) => i.kind === 'stale'));
+    // Running late (by the one delay rule, shared/src/delay.ts): said in its hover label.
+    const late = trainDelay(t);
+    const lateText = isLate(late) ? `, ${late} min late` : '';
     const group = groupOf.get(t.code);
-    g.setAttribute('aria-label', group ? `${group.length} trains in this station` : `${trainTitle(t)}. ${lastEvent(network, t, now)}`);
+    const label = group ? `${group.length} trains in this station` : `${trainTitle(t)}${lateText}. ${lastEvent(network, t, now)}`;
+    g.setAttribute('aria-label', label);
+    const title = g.querySelector('title');
+    if (title && title.textContent !== label) title.textContent = label;
   }
   forgetTrains(live);
   for (const [code, g] of markers) if (!live.has(code)) { g.remove(); markers.delete(code); angleOf.delete(code); pointOf.delete(code); }
@@ -380,7 +388,7 @@ function frame() {
   const selTrain = focus ? snapshot.trains.find((t) => t.code === focus) : undefined;
   const selStation = selTrain ? stationOf(network, selTrain, now) : null;
   // Stations you've set an alarm for (on a train that's still running) carry a bell.
-  const alarmed = alarmedStations((c, dt) => !!snapshot?.trains.some((t) => t.code === c && t.date === dt));
+  const alarmed = ALERTS ? alarmedStations((c, dt) => !!snapshot?.trains.some((t) => t.code === c && t.date === dt)) : new Set<string>();
   for (const [id, stEl] of stationEls) {
     // A mini train for each train here (next to leave first), facing its way.
     let here = (byStation.get(id) ?? []).filter((i) => !hidden.has(i.t.code) || groupOf.has(i.t.code));
@@ -428,7 +436,7 @@ followBanner.querySelector('.fb-x')!.addEventListener('click', () => {
 });
 function renderFollowBanner(now: number) {
   const running = (c: string, dt: string) => !!snapshot?.trains.some((t) => t.code === c && t.date === dt && visible(t));
-  const all = activeAlarms(running);
+  const all = ALERTS ? activeAlarms(running) : [];
   const a = all.find((x) => x.code !== panel.selected);
   // (Not for the train whose panel is open: the panel says it already.)
   if (!a) {
@@ -601,7 +609,7 @@ function pick(code: string, e: MouseEvent | null) {
       return `<button data-code="${esc(c)}" style="--c:${colour}">
         <span class="c-time">${esc(time)}</span>
         <span class="c-bar" aria-hidden="true"></span>
-        <span class="c-text"><b>${esc(shortName(t.destination ?? '?'))}</b><span>${esc(sub)}</span></span>
+        <span class="c-text"><b>${esc(shortName(t.destination ?? '?'))}</b><span>${esc(sub)} ${delayChip(trainDelay(t))}</span></span>
         <span class="c-due">${esc(due)}</span>
       </button>`;
     }).join('') + '</div>';
@@ -697,7 +705,7 @@ const stationBoard = createStationBoard({
   linesAt: (id) => geo.stationById.get(id)?.lineIds ?? [],
   lineOfTrain: (code) => lineFor.get(code),
   hasTrain: (code) => !!snapshot?.trains.some((t) => t.code === code && visible(t)),
-  lateOf: (code) => snapshot?.trains.find((t) => t.code === code && visible(t))?.lateMins ?? null,
+  lateOf: (code) => { const t = snapshot?.trains.find((x) => x.code === code && visible(x)); return t ? trainDelay(t) : null; },
   // The same trains the station's marker shows, next to leave first.
   trainsHere: (id) => {
     const now = Date.now();
@@ -955,5 +963,7 @@ void poll().then(frame);
 setInterval(() => { if (!document.hidden) void poll(); }, POLL_MS);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) void poll().then(frame); });
 setInterval(() => { if (!document.hidden) frame(); }, FRAME_MS); // nothing to move in a background tab
-setInterval(() => void checkAlarms(trainOfSnapshot), 15_000);
+// Alerts off for now (shared/src/features.ts): clear any set before, else keep watching them.
+if (ALERTS) setInterval(() => void checkAlarms(trainOfSnapshot), 15_000);
+else retireAlarms();
 onAlarmsChange(frame); // the bell on the map shows straight away

@@ -247,11 +247,57 @@ test('alarms: set hours ahead on a train that hasn\'t started, it waits, then al
   await alarms.tick(T0 + 146 * 60_000);
   assert.deepEqual(sent.map((m) => m.stage), ['live']);
   // It starts running, and the stages follow.
-  tr = train({ position: { fromId: 'HOWTH', toId: 'SUTTN', path: [], moving: true, since: iso(180) } } as Partial<Train>);
-  await alarms.tick(T0 + 186 * 60_000); // 19 min away
+  tr = train({ lateMins: 0, position: { fromId: 'HOWTH', toId: 'SUTTN', path: [], moving: true, since: iso(180) } } as Partial<Train>);
+  await alarms.tick(T0 + 186 * 60_000); // 19 min away (on time)
   assert.deepEqual(sent.map((m) => m.stage), ['live', '20']);
   // Still not in the feed 20 min after it was due to start: dropped.
   tr = undefined;
   await alarms.tick(T0 + 230 * 60_000);
   assert.equal(alarms.size, 0);
+});
+
+test("alarm timing follows the train's delay when Irish Rail hasn't updated the stop (the app's one delay rule)", () => {
+  // Timetabled at Tara Street in 12 min, and Irish Rail's expected time there still says 12,
+  // but the train is running 6 min late: it's really 18 min away.
+  const s = stop({ nodeId: 'TARA', order: 5, scheduledArrival: iso(12), expectedArrival: iso(12) });
+  const late = train({ lateMins: 6, position: { fromId: 'HOWTH', toId: 'SUTTN', path: [], moving: true, since: iso(0) } } as Partial<Train>);
+  const st = stageNow(s, late, 'TARA', T0);
+  assert.equal(Math.round(st.mins!), 18);
+  assert.equal(st.index, 0, '"20 min", not "15 min" or "10 min"');
+  // Irish Rail's own fresh expected time wins when it has one (catching up: 2 min late).
+  const fresh = stop({ nodeId: 'TARA', order: 5, scheduledArrival: iso(12), expectedArrival: iso(14) });
+  assert.equal(Math.round(stageNow(fresh, late, 'TARA', T0).mins!), 14);
+  // The words: the delay at your stop, never "early".
+  assert.deepEqual([noticeFor('10', s, late, 'Tara Street', 9.6).body], ['6 min late']);
+  assert.equal(noticeFor('10', s, train({ lateMins: -4 }), 'Tara Street', 9.6).body, 'On time');
+});
+
+test('alarms survive a restart: saved as they change, carried on from the store', async () => {
+  const rows = new Map<string, unknown>();
+  const store = {
+    all: () => [...rows.values()] as never[],
+    put: (a: { id: string }) => { rows.set(a.id, JSON.parse(JSON.stringify(a))); },
+    delete: (id: string) => { rows.delete(id); },
+  };
+  const s = stop({ nodeId: 'TARA', order: 5, expectedArrival: iso(30) });
+  const tr = train({ lateMins: 0 });
+  const sent: { stage: string }[] = [];
+  const first = new Alarms(async () => 'sent', async () => [s], () => tr, store);
+  const r = await first.add(fakeBrowser().sub, 'E101', '23 Oct 2026', 'TARA', 'Tara Street', T0);
+  assert.ok(r.ok);
+  assert.equal(rows.size, 1);
+  // A deploy: a new server process reads them back and carries on where it left off.
+  const second = new Alarms(async (_sub, msg) => { sent.push(msg as { stage: string }); return 'sent'; }, async () => [s], () => tr, store, T0 + 5 * 60_000);
+  assert.equal(second.size, 1);
+  assert.ok(second.get(r.ok ? r.alarm.id : ''));
+  await second.tick(T0 + 11 * 60_000); // 19 min out
+  assert.deepEqual(sent.map((m) => m.stage), ['20']);
+  // Removed: gone from the store too.
+  second.remove(r.ok ? r.alarm.id : '');
+  assert.equal(rows.size, 0);
+});
+
+test('push: a 403 (subscribed with other keys) counts as gone, so the page sets the alert afresh', async () => {
+  const p = new Pusher(generateVapidKeys(), 'https://jake.ie/trains', (async () => new Response(null, { status: 403 })) as typeof fetch);
+  assert.equal(await p.send(fakeBrowser().sub, { title: 'x' }), 'gone');
 });

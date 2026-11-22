@@ -113,8 +113,10 @@ export class Pusher {
         body: new Uint8Array(encrypt(Buffer.from(JSON.stringify(message)), sub)),
         signal: AbortSignal.timeout(10_000),
       });
-      // 404/410: the browser unsubscribed (or the app was uninstalled).
-      if (res.status === 404 || res.status === 410) return 'gone';
+      // 404/410: the browser unsubscribed (or the app was uninstalled). 403: the
+      // subscription was made with other keys (the server's keys changed), so it
+      // will never work again; the page notices the alarm's gone and sets it afresh.
+      if (res.status === 404 || res.status === 410 || res.status === 403) return 'gone';
       return res.ok ? 'sent' : 'failed';
     } catch {
       return 'failed';

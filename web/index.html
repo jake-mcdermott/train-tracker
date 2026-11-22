@@ -57,8 +57,8 @@
       .loader { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; background: #e7e5dd; }
       html[data-theme='dark'] .loader { background: #0f1317; }
       .loader-title { margin: 0 0 10px; display: flex; justify-content: center; gap: 0.3em; white-space: nowrap; font-family: 'Bungee', system-ui, sans-serif; font-weight: 400; font-size: clamp(20px, 6vw, 30px); letter-spacing: -0.01em; line-height: 1; }
-      .loader-title .lt-home { color: #2d1a1a; } .loader-title .lt-sep { color: #c8a0a8; opacity: 0.7; } .loader-title .lt-here { color: #d4627a; }
-      html[data-theme='dark'] .loader-title .lt-home { color: #ffffff; } html[data-theme='dark'] .loader-title .lt-sep { color: #2b4a34; } html[data-theme='dark'] .loader-title .lt-here { color: #3fae5f; }
+      .loader-title .lt-home { color: #121212; } .loader-title .lt-sep { color: #b8b8b8; opacity: 0.7; } .loader-title .lt-here { color: #121212; }
+      html[data-theme='dark'] .loader-title .lt-home { color: #f8f8f8; } html[data-theme='dark'] .loader-title .lt-sep { color: #5a5a5a; } html[data-theme='dark'] .loader-title .lt-here { color: #f8f8f8; }
       .loader-text { margin: 0; font-size: 14px; color: #6b6f78; }
       html[data-theme='dark'] .loader-text { color: #98a0aa; }
       .loader-ring { transform-origin: 0 0; animation: spin 1.1s cubic-bezier(0.5, 0.15, 0.5, 0.85) infinite; }
@@ -71,13 +71,13 @@
     <header class="bar">
       <div class="bar-inner">
         <nav class="crumb" aria-label="Breadcrumb">
-          <a href="/"><span class="full">jake.ie</span><span class="short">jake.ie</span></a><span class="sep" aria-hidden="true">/</span><h1 class="here">trains</h1>
+          <a href="/"><span class="full">Jake McDermott</span><span class="short">Jake</span></a><span class="sep" aria-hidden="true">/</span><h1 class="here">Trains</h1>
         </nav>
         <div class="bar-right">
           <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme">
             <span class="knob" aria-hidden="true">
-              <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="#e8a0b0" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
-              <svg class="moon" viewBox="0 0 24 24" fill="#1e5631"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
+              <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="#121212" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
+              <svg class="moon" viewBox="0 0 24 24" fill="#4a4a4a"><path d="M21 12.79A9 9 0 1 1 11.21 3a7 7 0 0 0 9.79 9.79z"/></svg>
             </span>
           </button>
         </div>
@@ -91,7 +91,7 @@
     </div>
     <main id="map" aria-label="Schematic map of Dublin rail lines"></main>
     <div class="loader" id="loader" role="status" aria-live="polite">
-      <p class="loader-title"><span class="lt-home">jake.ie</span><span class="lt-sep" aria-hidden="true">/</span><span class="lt-here">trains</span></p>
+      <p class="loader-title"><span class="lt-home">Jake McDermott</span><span class="lt-sep" aria-hidden="true">/</span><span class="lt-here">Trains</span></p>
       <svg class="loader-spinner" viewBox="-26 -26 52 52" width="56" height="56" aria-hidden="true">
         <g class="loader-ring">
           <circle r="20" stroke="#2f9e44" stroke-dasharray="18.13 107.53" stroke-dashoffset="0.00" />

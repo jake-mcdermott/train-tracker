@@ -1,6 +1,7 @@
 import type { MovementsResponse, Network, StopTime, Train } from '@tt/shared';
-import { shownIssues } from '@tt/shared';
-import { clock, esc, lateClass, shortName } from './format.ts';
+import { ALERTS, delayAt, isLate, shownIssues, trainDelay } from '@tt/shared';
+import { clock, esc, shortName } from './format.ts';
+import { delayChip, delayClass, delayText, timeHtml } from './delay.ts';
 import { lastEvent, STOCK_NAME, stockFor, trainKind, type Stock } from './describe.ts';
 import { attachSheet } from './sheet.ts';
 import { SHARE_ICON, shareCurrent, toast } from './share.ts';
@@ -96,11 +97,11 @@ function minsOverdue(dep: string | null | undefined, sched: string | null | unde
   return Math.max(1, Math.round((now - Date.parse(sched ?? dep)) / 60_000));
 }
 
-function lateLabel(mins: number | null): string {
-  if (mins == null) return '';
-  if (mins <= 1 && mins >= -1) return 'On time';
-  return mins > 0 ? `${mins} min late` : `${-mins} min early`;
-}
+
+/** The stop list while it loads: grey rows shaped like stops, names and times. */
+const LOADING_STOPS = `<div class="s-loading" role="status"><span class="vh">Loading stops…</span><ol aria-hidden="true">${
+  [52, 38, 61, 44, 56, 35].map((w) => `<li><span class="sk-dot"></span><span class="sk-bar" style="width:${w}%"></span><span class="sk-time"></span></li>`).join('')
+}</ol></div>`;
 
 export function createPanel(d: PanelDeps) {
   let code: string | null = null;
@@ -268,6 +269,7 @@ export function createPanel(d: PanelDeps) {
 
   /** "Alert me", or once set "Alert: Dun Laoghaire" (tap to change). */
   function alertButton(t: Train): string {
+    if (!ALERTS) return ''; // alerts are off for now (shared/src/features.ts)
     const a = alarmFor(t.code, t.date);
     return `<button class="t-alert${a ? ' on' : ''}" type="button" data-alarm-btn aria-pressed="${a ? 'true' : 'false'}"${picking ? ' aria-expanded="true"' : ''}>`
       + `${BELL_ICON}<span>${a ? `Alert: <b>${esc(a.stationName)}</b>` : 'Alert me'}</span></button>`;
@@ -277,14 +279,16 @@ export function createPanel(d: PanelDeps) {
     const t = d.getTrain(code!)!;
     renderPhoto(t);
     const line = d.lineFor(t.code);
-    const late = lateLabel(t.lateMins);
+    // Its delay at its next stop: the same number as its marker on the map and the
+    // times in the list below (see shared/src/delay.ts).
+    const late = delayChip(trainDelay(t));
     const issue = shownIssues(t.issues)[0];
     head.style.setProperty('--c', line?.colour ?? 'var(--ink)');
     head.innerHTML = `
       <h3 class="t-dest"><span class="t-to">To</span> ${esc(shortName(t.destination ?? '?'))}</h3>
       <div class="t-meta">
         <p class="t-sub"><span class="swatch" aria-hidden="true"></span>${esc(trainKind(t))} from ${esc(shortName(t.origin ?? '?'))}</p>
-        ${late ? `<span class="t-late ${lateClass(t.lateMins)}">${late}</span>` : ''}
+        ${late}
       </div>
       <div class="t-actions">${alertButton(t)}<button class="t-share" type="button" data-share-btn aria-label="Share this train">${SHARE_ICON}<span>Share</span></button></div>
       ${issue ? `<p class="t-issue" title="${esc(shownIssues(t.issues).map((i) => i.message).join('\n\n'))}">${issue.kind === 'stale' ? 'No recent update, so its position may be out of date.' : issue.kind === 'lost' ? esc(issue.message) : 'Irish Rail\'s data for this train looks wrong.'}</p>` : ''}`;
@@ -300,10 +304,12 @@ export function createPanel(d: PanelDeps) {
     let label = '';
     let place = '';
     let side = '';
-    let sideLate = false;
+    let sideLate = '';
     if (a.kind === 'departed' || a.kind === 'passed') {
       const next = stopFor(pos?.toId);
-      const due = t.timing?.nextExpectedArrival ?? next?.expectedArrival ?? t.timing?.nextScheduledArrival ?? next?.scheduledArrival;
+      // When it'll really get there, by the same rule as the times in the list.
+      const schedNext = t.timing?.nextScheduledArrival ?? next?.scheduledArrival;
+      const due = delayAt(t.timing?.nextExpectedArrival ?? next?.expectedArrival, schedNext, trainDelay(t))?.at ?? schedNext;
       const toFinal = !!t.destination && shortName(a.next) === shortName(t.destination);
       place = shortName(a.next);
       if (toFinal && due && Date.now() - Date.parse(due) > 60_000) {
@@ -329,11 +335,11 @@ export function createPanel(d: PanelDeps) {
       const at = a.departureTime || (sched ? clock(sched) : '');
       place = shortName(a.at || first?.name || '');
       const late = minsOverdue(dep, sched);
-      if (late) {
+      if (isLate(late)) {
         // Should have started by now, and Irish Rail hasn't reported it leaving.
         label = `Due to leave at ${at} from`;
-        side = `${late} min late`;
-        sideLate = true;
+        side = delayText(late);
+        sideLate = delayClass(late);
       } else {
         label = `Leaves at ${at} from`;
         side = dep ? relative(dep) : '';
@@ -343,7 +349,7 @@ export function createPanel(d: PanelDeps) {
       place = shortName(a.at);
     }
     now.innerHTML = place
-      ? `<p class="t-now-label">${esc(label)}</p><p class="t-now-row"><span class="t-now-place">${esc(place)}</span><span class="t-when${sideLate ? ' late' : ''}">${esc(side)}</span></p>`
+      ? `<p class="t-now-label">${esc(label)}</p><p class="t-now-row"><span class="t-now-place">${esc(place)}</span><span class="t-when${sideLate ? ` ${sideLate}` : ''}">${esc(side)}</span></p>`
       : '';
   }
 
@@ -365,7 +371,10 @@ export function createPanel(d: PanelDeps) {
     if (!Array.isArray(stops)) {
       // No timetable (yet): for a moving train, at least say what it last did.
       const moving = t.activity.kind === 'departed' || t.activity.kind === 'passed';
-      list.innerHTML = moving && event ? `<p class="t-event-only">${esc(event)}</p>` : '';
+      const said = moving && event ? `<p class="t-event-only">${esc(event)}</p>` : '';
+      // Still fetching its stops: placeholder rows in the shape of the list to come
+      // (they fade in after a moment, so a quick load never flashes them).
+      list.innerHTML = said + (stops === 'loading' ? LOADING_STOPS : '');
       return;
     }
     const calls = stops.filter((s) => s.kind !== 'timing');
@@ -393,26 +402,13 @@ export function createPanel(d: PanelDeps) {
     const isHere = (s: StopTime) =>
       !moving && ((pos?.fromId && s.nodeId === pos.fromId) || (hereName != null && shortName(s.name) === shortName(hereName)));
 
-    // Times: when it will actually be there (delay included). If that isn't the
-    // timetabled time, the timetabled one is shown crossed out beside it, as on
-    // a station departure board, so there's no doubt which is which.
-    let anyChanged = false;
-    const onTime = t.lateMins != null && t.lateMins <= 1;
-    const timeCell = (shown: string | null, sched: string | null) => {
-      if (!shown) return '';
-      const now = clock(shown);
-      const was = sched ? clock(sched) : null;
-      if (!was || was === now) return `<span class="s-exp">${now}</span>`;
-      // Only a real delay changes the time shown, by the same rule as the badge
-      // up top ("On time" up to 1 min late). On time or early: the timetable's time.
-      const lateBy = (Date.parse(shown) - Date.parse(sched!)) / 60_000;
-      if (onTime || lateBy < 2) return `<span class="s-exp">${was}</span>`;
-      anyChanged = true;
-      return `<s class="s-sched" aria-label="timetabled ${was}">${was}</s>`
-        + `<span class="s-exp late" aria-label="now ${now}">${now}</span>`;
-    };
+    // Times by the one delay rule (shared/src/delay.ts): late, the timetabled time
+    // struck through beside the time it'll actually be there; otherwise the timetable.
+    // Stops ahead without a fresh expected time take the train's current delay.
+    const carried = trainDelay(t);
+    const timeCell = (sched: string | null, delay: ReturnType<typeof delayAt>) => (sched || delay?.at ? timeHtml(sched, delay) : '');
     // The alarm's stop, if it's still ahead (once the train has gone past, forget it).
-    let alarm = alarmFor(t.code, t.date);
+    let alarm = ALERTS ? alarmFor(t.code, t.date) : null;
     const aheadIds = new Set(ahead.filter((s) => !isHere(s)).map((s) => s.nodeId));
     // Standing at the alert's station keeps it (it still says when it leaves), except
     // at the end of the line: arriving there is the end of the alert.
@@ -421,7 +417,7 @@ export function createPanel(d: PanelDeps) {
     if (alarm && ((!aheadIds.has(alarm.station) && !atAlarm) || reachedEnd)) { forgetAlarm(t.code, t.date); alarm = null; showBell(); }
     // Stops you can set an alarm for: on the map, still to come, not where it's standing, not its first stop.
     const canAlarm = (s: StopTime) => !!s.nodeId && s.kind !== 'origin' && !isHere(s);
-    const row = (s: StopTime, cls: string, shown: string | null, sched: string | null) => {
+    const row = (s: StopTime, cls: string, sched: string | null, delay: ReturnType<typeof delayAt>) => {
       const pill = !!s.nodeId && !!d.isPill?.(s.nodeId); // same marker as the map
       const lit = cls.includes('here');
       const isAlarm = !!alarm && s.nodeId === alarm.station && !cls.includes('behind');
@@ -429,24 +425,17 @@ export function createPanel(d: PanelDeps) {
       const attrs = pick ? ` data-alarm-stop="${esc(s.nodeId!)}" role="button" tabindex="0" aria-label="Alert for ${esc(shortName(s.name))}"` : '';
       return `<li class="s-row ${cls}${isAlarm ? ' alarmed' : ''}${pick ? ' pickable' : ''}"${attrs}><span class="s-rail">${stationIcon({ pill, lit })}</span>`
         + `<span class="s-name">${esc(shortName(s.name))}${isAlarm ? `<span class="s-bell" aria-label="alarm set">${BELL_ICON}</span>` : ''}</span>`
-        + `<span class="s-time">${timeCell(shown, sched)}</span></li>`;
+        + `<span class="s-time">${timeCell(sched, delay)}</span></li>`;
     };
     const parts: string[] = [];
-    if (behind) parts.push(row(behind, 'behind', behind.actualDeparture ?? behind.expectedDeparture ?? behind.scheduledDeparture, behind.scheduledDeparture));
+    if (behind) parts.push(row(behind, 'behind', behind.scheduledDeparture, delayAt(behind.actualDeparture ?? behind.expectedDeparture, behind.scheduledDeparture, null)));
     if (moving) parts.push(`<li class="s-train"><span class="s-rail">${trainIcon(90)}</span><span class="s-event">${esc(event)}</span></li>`);
     ahead.forEach((s, i) => {
       const sched = s.kind === 'origin' ? s.scheduledDeparture : s.scheduledArrival ?? s.scheduledDeparture;
       const exp = s.kind === 'origin' ? s.expectedDeparture : s.expectedArrival ?? s.expectedDeparture;
       const cls = [isHere(s) ? 'here' : i === 0 && moving ? 'next' : '', s.kind === 'destination' ? 'end' : ''].join(' ').trim();
-      parts.push(row(s, cls, s.actualArrival ?? exp ?? sched, sched));
+      parts.push(row(s, cls, sched, delayAt(s.actualArrival ?? exp, sched, carried)));
     });
-    // Say plainly what the times are, so "5 min late" up top and the times below never disagree.
-    // (Crossed-out times speak for themselves, so they get no note.)
-    const note = anyChanged
-      ? ''
-      : t.lateMins && t.lateMins > 1
-        ? `Timetabled times. Irish Rail hasn't updated them for the ${t.lateMins} min delay yet.`
-        : '';
     // Choosing: a dropdown of the stops still to come (or tap one in the list).
     const choices = ahead.filter(canAlarm);
     const pickBar = picking
@@ -469,7 +458,7 @@ export function createPanel(d: PanelDeps) {
           <button class="s-alarm-x" data-alarm-act="remove" aria-label="Remove alert">✕</button></div>`
       : '';
     list.classList.toggle('picking', picking);
-    list.innerHTML = `${pickBar}${alarmBar}${note ? `<p class="s-note">${esc(note)}</p>` : ''}<ol class="strip">${parts.join('')}</ol>`;
+    list.innerHTML = `${pickBar}${alarmBar}<ol class="strip">${parts.join('')}</ol>`;
   }
 
   // Keep "in 3 min" and "Left X 2 min ago" fresh between polls.

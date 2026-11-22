@@ -1,6 +1,6 @@
 import { noticeFor, stageNow, STAGES, type MovementsResponse, type Notice, type StopTime, type Train } from '@tt/shared';
 import { api, BASE } from './base.ts';
-import { allAlarms, forgetAlarm, updateAlarm, type SetAlarm } from './alarm.ts';
+import { allAlarms, forgetAlarm, setAlarm, updateAlarm, type SetAlarm } from './alarm.ts';
 import { toast } from './share.ts';
 
 /**
@@ -43,6 +43,28 @@ async function alert(n: Notice, a: SetAlarm & { code: string }) {
   } catch { /* the on-screen message was shown */ }
 }
 
+/**
+ * Push alarms: is the server still watching? It can lose one (a restart before
+ * alarms were saved, or the push subscription stopped working and it gave up),
+ * and then the bell stays on but nothing ever comes. Asked every few minutes;
+ * if it's gone and the train hasn't reached the stop, it's quietly set again.
+ */
+const VERIFY_EVERY_MS = 3 * 60_000;
+const verifiedAt = new Map<string, number>();
+async function stillWatched(a: SetAlarm & { code: string; date: string }, now: number): Promise<void> {
+  if ((verifiedAt.get(a.id) ?? 0) > now - VERIFY_EVERY_MS) return;
+  verifiedAt.set(a.id, now);
+  const res = await fetch(api(`alarms/${encodeURIComponent(a.id)}`), { cache: 'no-store' }).catch(() => null);
+  if (!res || res.status !== 404) return; // there, or the server's unreachable: leave it
+  try {
+    const again = await setAlarm(a.code, a.date, a.station, a.stationName, a.starts);
+    verifiedAt.set(again.id, now);
+  } catch {
+    // The server says no now (it's passed the stop, or not running): the alert's over.
+    forgetAlarm(a.code, a.date);
+  }
+}
+
 let running = false;
 /** An alarm whose train has dropped out of the feed is forgotten after this long. */
 const GONE_MS = 20 * 60_000;
@@ -80,8 +102,10 @@ export async function checkAlarms(trainOf: (code: string, date: string) => Train
       const stage = STAGES[state.index];
       const finished = stage === 'left' || (stage === 'arrived' && stop.kind === 'destination');
       if (!a.local) {
-        // The server sends this one's notifications; just tidy up when it's over.
+        // The server sends this one's notifications; tidy up when it's over, and
+        // make sure the server hasn't lost it in the meantime.
         if (finished) forgetAlarm(a.code, a.date);
+        else await stillWatched(a, now);
         continue;
       }
       // First look: skip stages already passed (a train 12 min away says "10 min" next).

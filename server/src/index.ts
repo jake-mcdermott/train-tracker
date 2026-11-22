@@ -5,7 +5,7 @@ import { existsSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib';
-import { network } from '@tt/shared';
+import { ALERTS, network } from '@tt/shared';
 import type { ConnectionOption, JourneyOption, JourneyResponse, MovementsResponse, StationTimetable, Train, TrainsResponse } from '@tt/shared';
 import { headsTowards, journeyFrom } from './journey.ts';
 import { buildGraph } from '@tt/shared';
@@ -174,17 +174,32 @@ async function stopsFor(code: string, date: string, maxAgeMs: number) {
 const knownTrain = (code: string, date: string) =>
   latest.trains.some((t) => t.code === code && t.date === date) || timetable.knows(code, date);
 
-const alarms = new Alarms(
-  (sub, msg, topic) => pusher.send(sub, msg, topic),
-  (code, date) => stopsFor(code, date, 60_000),
-  (code, date) => latest.trains.find((t) => t.code === code && t.date === date),
-);
 
 // The arrival recorder: every finished train's stop-by-stop times, to SQLite.
 // TT_DB sets the file (a Fly volume in production: /data/trains.db); off in
 // fixture mode unless TT_DB is given. If the file can't be opened, or this Node
 // has no built-in SQLite (it needs 22.5+), the map still runs, just without recording.
 const DB_PATH = process.env.TT_DB ?? (USE_FIXTURE ? null : process.env.NODE_ENV === 'production' ? '/data/trains.db' : 'data/trains.db');
+
+// Alarms are saved to the same database, so a deploy or restart doesn't drop them.
+let alarmStore: import('./alarmStore.ts').AlarmStore | undefined;
+if (DB_PATH) {
+  try {
+    const { SqliteAlarmStore } = await import('./alarmStore.ts');
+    alarmStore = new SqliteAlarmStore(DB_PATH);
+  } catch (err) {
+    app.log.warn({ err, path: DB_PATH }, 'alarms: not saved between restarts (database could not be opened)');
+  }
+}
+const alarms = new Alarms(
+  (sub, msg, topic) => pusher.send(sub, msg, topic),
+  (code, date) => stopsFor(code, date, 60_000),
+  (code, date) => latest.trains.find((t) => t.code === code && t.date === date),
+  alarmStore,
+);
+// Alerts are off for now (shared/src/features.ts): none are kept or checked, and new ones are refused.
+if (!ALERTS) alarms.clear();
+else if (alarms.size) app.log.info({ alarms: alarms.size }, 'alarms: carried on from before the restart');
 let recorder: Recorder | null = null;
 if (DB_PATH) {
   try {
@@ -262,7 +277,7 @@ async function poll() {
     lastError = null;
 
     movements.retain(new Set(trains.map((t) => `${t.date}|${t.code}`)));
-    void alarms.tick().catch((err) => app.log.warn({ err }, 'alarm check failed'));
+    if (ALERTS) void alarms.tick().catch((err) => app.log.warn({ err }, 'alarm check failed'));
     const due = trains.filter(needsMovements);
     if (due.length) {
       // Don't hold the snapshot back; fill in timings as movements arrive.
@@ -485,6 +500,7 @@ app.get(`${BASE}/api/push/key`, async (_req, reply) => {
 app.post<{ Body: { subscription?: unknown; train?: string; date?: string; station?: string } }>(`${BASE}/api/alarms`, {
   bodyLimit: 4096,
 }, async (req, reply) => {
+  if (!ALERTS) return reply.code(410).send({ error: 'Alerts are switched off for now.' });
   const { subscription, train, date, station } = req.body ?? {};
   if (!validSubscription(subscription)) return reply.code(400).send({ error: "This browser can't get lock-screen alerts." });
   // Running now, or timetabled for that day (an alert for a train that hasn't left yet).
@@ -502,6 +518,14 @@ app.post<{ Body: { subscription?: unknown; train?: string; date?: string; statio
   };
 });
 app.delete<{ Params: { id: string } }>(`${BASE}/api/alarms/:id`, async (req) => ({ removed: alarms.remove(req.params.id) }));
+// Is this alarm still being watched? The page asks now and then, and sets it
+// again if not (the server lost it, or its push subscription stopped working).
+app.get<{ Params: { id: string } }>(`${BASE}/api/alarms/:id`, async (req, reply) => {
+  reply.header('Cache-Control', 'no-store');
+  const a = alarms.get(req.params.id);
+  if (!a) return reply.code(404).send({ error: 'No such alert.' });
+  return { id: a.id, train: a.code, date: a.date, station: a.stationId };
+});
 
 // In production, serve the built frontend from web/dist.
 const webDist = fileURLToPath(new URL('../../web/dist', import.meta.url));

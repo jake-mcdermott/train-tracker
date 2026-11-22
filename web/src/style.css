@@ -21,7 +21,9 @@
   --lamp: #ffd43b; /* a train is in this station */
   /* Signage: the dark band at the top of the train and station panels, and the
      firmer edge every panel has (flat, like a printed sign, no soft shadows). */
-  --sign-bg: #16181d; --sign-ink: #ffffff; --sign-muted: #b4b9c1; --sign-late: #ff922b;
+  --sign-bg: #16181d; --sign-ink: #ffffff; --sign-muted: #b4b9c1; --sign-late: #ff922b; --sign-very-late: #ff6b6b;
+  /* Late (2–9 min) and very late (10+): the only things orange and red mean (see delay.ts). */
+  --late: #c4470a; --very-late: #c92a2a;
   --edge: color-mix(in srgb, var(--ink) 28%, transparent);
   --station-sel: #a87600; /* selected station's name: a deep amber that reads on the light map */
   --hover: #f1f0ea;
@@ -65,16 +67,18 @@ body {
 /* index.html hides these until this stylesheet has loaded (no unstyled flash). */
 .bar > *, #map, .zoom { visibility: visible; }
 .panel { visibility: visible; }
-/* Header: floating, like jake.ie's. No bar: "Jake McDermott / Trains" small
-   in Bungee top-left and the theme switch top-right, sitting on the map over a
-   soft fade of the map's surround colour, so it reads as part of the page.
+/* Header: the same as jake.ie's (components/common/Header.tsx there). No bar:
+   "Jake McDermott / Trains" ("Jake / Trains" on a phone) small in Bungee top-left
+   and the theme switch top-right, in jake.ie's newsprint black and white, sitting
+   on the map over a soft fade of the map's surround colour.
    --bar-h is the space it takes at the top, which panels and notices keep clear of. */
 :root {
   --bar-h: 52px;
-  --crumb-home: #2d1a1a;
-  --crumb-home-hover: #9a7878;
-  --crumb-slash: #c8a0a8;
-  --crumb-here: #d4627a;
+  /* jake.ie's light (newsprint) header colours */
+  --crumb-home: #121212;
+  --crumb-home-hover: #727272;
+  --crumb-slash: #b8b8b8;
+  --crumb-here: #121212;
 }
 @media (min-width: 640px) { :root { --bar-h: 60px; } }
 .bar {
@@ -99,7 +103,7 @@ body {
   font-size: 16px; line-height: 1;
 }
 @media (min-width: 640px) { .crumb { font-size: 18px; } }
-.crumb a { color: var(--crumb-home); text-decoration: none; transition: color 0.2s; border-radius: 4px; }
+.crumb a { color: var(--crumb-home); text-decoration: none; transition: color 0.1s; border-radius: 4px; }
 .crumb a:hover { color: var(--crumb-home-hover); }
 .crumb a:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
 .crumb .sep { color: var(--crumb-slash); opacity: 0.7; user-select: none; }
@@ -162,21 +166,21 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .loader-ring { animation-duration: 3s; }
 }
-/* Theme switch: jake.ie's pill. Dark: slate track, moon on the left. Light: pink
+/* Theme switch: jake.ie's pill. Dark: grey track, moon on the left. Light: black
    track, sun on the right (jake.ie calls its light theme "sakura"). */
 .theme-toggle {
   position: relative; flex: none; width: 36px; height: 20px; padding: 0;
-  border: 0; border-radius: 999px; background: #e8a0b0; cursor: pointer;
+  border: 0; border-radius: 999px; background: #121212; cursor: pointer;
 }
 .theme-toggle:focus-visible { outline: 2px solid var(--crumb-here); outline-offset: 2px; }
 .theme-toggle .knob {
   position: absolute; top: 2px; left: 2px; width: 16px; height: 16px; border-radius: 50%;
   display: grid; place-items: center; background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
-  transform: translateX(16px); transition: transform 150ms ease;
+  transform: translateX(16px); transition: transform 100ms ease;
 }
 .theme-toggle svg { width: 9px; height: 9px; }
 .theme-toggle .moon { display: none; }
-:root[data-theme="dark"] .theme-toggle { background: #1e5631; }
+:root[data-theme="dark"] .theme-toggle { background: #4a4a4a; }
 :root[data-theme="dark"] .theme-toggle .knob { transform: none; }
 :root[data-theme="dark"] .theme-toggle .sun { display: none; }
 :root[data-theme="dark"] .theme-toggle .moon { display: block; }
@@ -419,8 +423,6 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .t-sub .swatch { display: none; } /* the stripe under the band already shows the line */
 /* Lateness, said once. */
 /* Lateness: plain text, like a departure board. Grey when on time or early; one orange for any delay. */
-.t-late { flex: none; font-size: 13.5px; font-weight: 600; color: var(--sign-muted); }
-.t-late.warn, .t-late.bad { color: var(--sign-late); }
 .t-issue { margin: 12px 0 0; padding: 8px 12px; border-radius: 3px; font-size: 12.5px; color: var(--tag-ink); background: var(--tag-bg); cursor: help; }
 
 /* What happens next: one row, like the top line of a departure board. */
@@ -430,8 +432,6 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .t-now-row { margin: 0; display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .t-now-place { font-family: var(--font-map); font-size: 21px; font-weight: 700; letter-spacing: -0.01em; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .t-when { flex: none; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.t-when.late { color: #c4470a; }
-:root[data-theme="dark"] .t-when.late { color: #ff922b; }
 
 /* The line ahead, drawn as on the map: 6px line in the line's colour, the map's
    station markers (white with a dark outline; pills for interchanges and ends),
@@ -450,8 +450,6 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .glyph-train path { fill: var(--t-train); stroke: #ffd43b; stroke-width: 3; stroke-linejoin: round; }
 .s-name { font-family: var(--font-map); font-size: 15px; font-weight: 500; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .s-time { font-size: 13.5px; font-variant-numeric: tabular-nums; color: var(--muted); display: flex; gap: 8px; align-items: baseline; }
-.s-sched { color: var(--muted); opacity: 0.75; font-size: 12.5px; font-weight: 400; text-decoration-thickness: 1.5px; }
-.s-exp.late { color: #c4470a; }
 .s-note { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
 .strip .next .s-name, .strip .here .s-name, .strip .end .s-name { font-weight: 700; }
 .strip .next .s-time, .strip .here .s-time { color: var(--ink); font-weight: 600; }
@@ -501,10 +499,6 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .s-event { grid-column: 2 / 4; font-size: 13px; color: var(--muted); }
 
 .small { font-size: 12px; }
-.late { font-weight: 600; }
-.late.ok { color: var(--ok); }
-.late.warn { color: #e67700; }
-.late.bad { color: #c92a2a; }
 
 .zoom { position: absolute; right: 16px; bottom: 16px; display: grid; gap: 6px; }
 .zoom button {
@@ -670,8 +664,6 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .j-change .b-bar { background: linear-gradient(var(--c) 50%, var(--c2, var(--c)) 50%); }
 .b-dest { min-width: 0; display: grid; }
 .b-dest-name { font-family: var(--font-map); font-size: 16px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.b-late { font-size: 12px; font-weight: 600; color: #c4470a; }
-.b-late.bad { color: #c4470a; }
 .b-due { font-size: 13.5px; color: var(--muted); white-space: nowrap; }
 .b-live { display: grid; place-items: center; }
 .b-live .glyph-train path { stroke: var(--train-edge); stroke-width: 1.8; }
@@ -704,11 +696,11 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 
 /* ── Dark theme ─────────────────────────────────────────── */
 :root[data-theme="dark"] {
-  /* jake.ie's dark header colours (Leitrim green) */
-  --crumb-home: #ffffff;
-  --crumb-home-hover: #98a699;
-  --crumb-slash: #2b4a34;
-  --crumb-here: #3fae5f;
+  /* jake.ie's dark header colours */
+  --crumb-home: #f8f8f8;
+  --crumb-home-hover: #8f8f8f;
+  --crumb-slash: #5a5a5a;
+  --crumb-here: #f8f8f8;
   color-scheme: dark;
   --bg: #161b21;
   --ink: #e6e8eb;
@@ -753,15 +745,13 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
   --chimney: #c8553d;
   --ok: #51cf66;
   --live: #40c057;
+  --late: #ff922b; --very-late: #ff6b6b;
 }
 /* Water drawn with inline colours (so it never falls back to black) gets its dark shades here. */
 :root[data-theme="dark"] .ripples path:nth-child(1) { stroke: #13304a; }
 :root[data-theme="dark"] .ripples path:nth-child(3) { stroke: #16344f; }
 :root[data-theme="dark"] .ripples path:nth-child(5) { stroke: #193956; }
 :root[data-theme="dark"] .waves path { stroke: #24476a; }
-:root[data-theme="dark"] .t-late.warn, :root[data-theme="dark"] .t-late.bad, :root[data-theme="dark"] .b-late { color: #ff922b; }
-:root[data-theme="dark"] .s-exp.late { color: #ff922b; }
-:root[data-theme="dark"] .b-late.bad { color: #ff922b; }
 :root[data-theme="dark"] .station.occupied rect, :root[data-theme="dark"] .station.occupied circle { stroke: var(--ink); }
 
 
@@ -909,15 +899,56 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .j-count { display: grid; justify-items: end; font-size: 18px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
 /* When it leaves, under the countdown; late: the timetabled time struck through, then the new one. */
 .j-at { font-size: 12.5px; font-weight: 500; color: var(--muted); }
-.j-at s { opacity: 0.75; }
-.j-at.late { color: #c4470a; }
-:root[data-theme="dark"] .j-at.late { color: #ff922b; }
-.j-count.soon { color: #c4470a; }
-.j-count.now { color: #d0312d; }
-:root[data-theme="dark"] .j-count.soon { color: #ff922b; }
-:root[data-theme="dark"] .j-count.now { color: #ff6b6b; }
 /* "Show changes", under "Going to…" on the station sign. */
 .j-opt { display: inline-flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 14px; color: var(--sign-ink); cursor: pointer; }
 .j-opt-box { width: 18px; height: 18px; margin: 0; accent-color: var(--sign-ink); cursor: pointer; }
 @media (pointer: coarse) { .j-opt { min-height: 40px; margin-top: 4px; } }
 @media (pointer: coarse) { .j-go, .j-clear { min-height: 40px; } .j-field { height: 44px; } .j-sug { min-height: 52px; } }
+
+/* ── Delay: one look everywhere (web/src/delay.ts, rule in shared/src/delay.ts) ──
+   A chip ("On time" / "4 min late" / "12 min late" / "Timetable only") and times
+   with the timetabled one struck through. Orange and red mean late, nothing else. */
+.dly { font-size: 12px; font-weight: 600; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.dly.ok, .chooser .c-text .dly.ok { color: var(--muted); font-weight: 500; }
+.dly.late, .chooser .c-text .dly.late { color: var(--late); }
+.dly.very, .chooser .c-text .dly.very { color: var(--very-late); }
+.dly.tt, .chooser .c-text .dly.tt { color: var(--muted); font-weight: 400; font-style: italic; }
+/* On the train panel's dark sign. */
+.t-meta .dly { flex: none; font-size: 13.5px; }
+.t-meta .dly.ok { color: var(--sign-muted); }
+.t-meta .dly.late { color: var(--sign-late); }
+.t-meta .dly.very { color: var(--sign-very-late); }
+.t-when.late, .now.late, .j-at.late { color: var(--late); }
+.t-when.very, .now.very, .j-at.very { color: var(--very-late); }
+.was { color: var(--muted); opacity: 0.8; font-weight: 400; text-decoration-thickness: 1.5px; }
+.s-time .was { font-size: 12.5px; }
+/* Board and journey times: the timetabled time small above the real one, so columns stay narrow. */
+.b-time .was, .jd-time .was { display: block; font-size: 11.5px; line-height: 1.1; }
+.b-time .now, .jd-time .now { display: block; }
+.j-arr .was { font-family: var(--font-ui, inherit); font-size: 12.5px; font-weight: 500; margin-right: 2px; }
+.j-at s { opacity: 0.8; }
+.b-sub { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
+.b-sub .j-sub { flex: 0 1 auto; }
+.j-tt { font-style: italic; }
+/* The journey countdown gets heavier as it nears, but stays ink: orange means late. */
+.j-count.soon .j-count-n { font-weight: 800; }
+.j-count.now .j-count-n { font-weight: 800; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+
+/* The train panel's stop list while it loads: rows shaped like the stops to come. */
+.s-loading { padding: 10px 0 4px; opacity: 0; animation: sk-in 0.2s ease-out 0.15s forwards; }
+.s-loading ol { list-style: none; margin: 0; padding: 0; }
+.s-loading li { display: grid; grid-template-columns: 22px 1fr auto; align-items: center; gap: 14px; height: 47px; }
+.sk-dot { width: 18px; height: 10px; border-radius: 6px; justify-self: center; }
+.sk-bar { height: 12px; border-radius: 6px; }
+.sk-time { width: 42px; height: 12px; border-radius: 6px; }
+.s-loading .sk-dot, .s-loading .sk-bar, .s-loading .sk-time {
+  --sk: color-mix(in srgb, var(--ink) 8%, transparent); --sk-hi: color-mix(in srgb, var(--ink) 15%, transparent);
+  background: linear-gradient(90deg, var(--sk) 0%, var(--sk-hi) 50%, var(--sk) 100%) 0 0 / 200% 100%;
+  animation: sk-shine 1.4s ease-in-out infinite;
+}
+@keyframes sk-in { to { opacity: 1; } }
+@keyframes sk-shine { from { background-position: 100% 0; } to { background-position: -100% 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .s-loading { animation: none; opacity: 1; }
+  .s-loading .sk-dot, .s-loading .sk-bar, .s-loading .sk-time { animation: none; background: var(--sk); }
+}

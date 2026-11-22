@@ -1,4 +1,5 @@
 import type { StopTime, Train } from './types.ts';
+import { delayAt, isLate, trainDelay } from './delay.ts';
 
 /**
  * Train alarm stages and wording, shared by the server (push notifications)
@@ -39,7 +40,10 @@ export function stageNow(stop: StopTime, train: Train | undefined, stationId: st
   const arrived = !!stop.actualArrival
     || (!!pos && !pos.moving && pos.fromId === stationId && (train!.activity.kind === 'arrived' || train!.activity.kind === 'terminated'));
   if (arrived) return { index: STAGES.indexOf('arrived'), mins: null };
-  const at = stop.expectedArrival ?? stop.scheduledArrival ?? stop.expectedDeparture ?? stop.scheduledDeparture;
+  // When it'll really be here, by the app's one delay rule (delay.ts): Irish Rail
+  // often leaves a later stop's expected time on the timetable while the train runs
+  // late, which made "5 min" buzz minutes early. Then the train's own delay is used.
+  const at = dueAt(stop, train);
   if (!at) return { index: -1, mins: null };
   const mins = (Date.parse(at) - nowMs) / 60_000;
   // The furthest-along countdown stage it has reached (5 beats 10 beats 15…).
@@ -61,16 +65,23 @@ export function trainName(t: Train | undefined): string {
   const what = `${kindOf(t)}${t.destination ? ` to ${place(t.destination)}` : ''}`;
   return t.originTime ? `The ${t.originTime} ${what}` : what.charAt(0).toUpperCase() + what.slice(1);
 }
-function lateness(t: Train | undefined): string | null {
-  const l = t?.lateMins;
-  if (l == null) return null;
-  return l > 1 ? `${l} min late` : l < -1 ? `${-l} min early` : 'on time';
+/** When the train will really reach `stop` (ISO), by the one delay rule. */
+function dueAt(stop: StopTime, train: Train | undefined): string | null {
+  const sched = stop.scheduledArrival ?? stop.scheduledDeparture;
+  const exp = stop.expectedArrival ?? stop.expectedDeparture;
+  return delayAt(exp, sched, train ? trainDelay(train) : null)?.at ?? exp ?? sched;
+}
+/** How late it'll be at `stop`, in the app's words ("6 min late" / "on time"; never "early"). */
+function lateness(stop: StopTime, t: Train | undefined): string | null {
+  const d = delayAt(stop.expectedArrival ?? stop.expectedDeparture, stop.scheduledArrival ?? stop.scheduledDeparture, t ? trainDelay(t) : null);
+  if (!d) return null;
+  return isLate(d.mins) ? `${d.mins} min late` : 'on time';
 }
 
 /** The words of one notification: the station and when, plus one short fact at most. */
 export function noticeFor(stage: Stage, stop: StopTime, train: Train | undefined, stationName: string, mins: number | null): Notice {
   const dep = stop.expectedDeparture ?? stop.scheduledDeparture;
-  const late = cap(lateness(train));
+  const late = cap(lateness(stop, train));
   switch (stage) {
     case 'due':
       return { stage, title: `Due at ${stationName}`, body: late };
@@ -93,7 +104,7 @@ export function liveNotice(stop: StopTime, train: Train | undefined, stationName
   return {
     stage: 'live',
     title: m == null ? `Alert: ${stationName}` : m >= 1 ? `${stationName} in ${m} min` : `Due at ${stationName}`,
-    body: cap(lateness(train)),
+    body: cap(lateness(stop, train)),
   };
 }
 

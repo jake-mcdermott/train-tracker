@@ -280,7 +280,7 @@ const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct
 export const trainDateOf = (iso: string) => `${iso.slice(8, 10)} ${MON[Number(iso.slice(5, 7)) - 1]} ${iso.slice(0, 4)}`;
 
 /** Punctuality figures for a list of lateness values at the last stop (seconds) and their services. */
-function statsOf(rows: { service: string; late: number }[]): StatsRow {
+export function statsOf(rows: { service: string; late: number }[]): StatsRow {
   if (!rows.length) return { trains: 0, onTimePct: null, swissPct: null, japanPct: null, avgLateMin: null, medianLateMin: null, p90LateMin: null, worstLateMin: null, nearMiss: 0 };
   const r1 = (x: number) => Math.round(x * 10) / 10;
   const pct = (n: number) => r1((100 * n) / rows.length);
@@ -297,7 +297,9 @@ function statsOf(rows: { service: string; late: number }[]): StatsRow {
     avgLateMin: r1(late.reduce((a, b) => a + b, 0) / late.length),
     medianLateMin: r1(mid),
     p90LateMin: r1(rank(0.9)),
-    worstLateMin: Math.round(Math.max(...rows.map((r) => r.late)) / 60),
+    // A loop, not Math.max(...rows): the station rows run past JavaScript's limit on
+    // arguments to one call (about 100k), which threw "Maximum call stack size exceeded".
+    worstLateMin: Math.round(rows.reduce((m, r) => Math.max(m, r.late), -Infinity) / 60),
     nearMiss,
   };
 }
@@ -619,7 +621,11 @@ export class Recorder {
     const untrusted = unusable.length;
     const group = <K extends string>(by: (r: Row) => K) => {
       const m = new Map<K, (Row & { late: number })[]>();
-      for (const r of counted) m.set(by(r), [...(m.get(by(r)) ?? []), r]);
+      for (const r of counted) {
+        const k = by(r);
+        const list = m.get(k);
+        if (list) list.push(r); else m.set(k, [r]);
+      }
       return m;
     };
     const routeOf = (r: Row) => `${r.origin ?? ''}|${r.destination ?? ''}`;
