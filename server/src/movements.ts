@@ -36,7 +36,9 @@ export function parseMovementsXml(xml: string, stations: StationIndex, shiftMs =
   // "Killarney Check"). Real stations named "… Junction" stay stops.
   const codeOnly = (r: Record<string, string | undefined>) => {
     const name = r.LocationFullName?.trim() ?? '';
-    if (!name || name.toUpperCase() === (r.LocationCode ?? '').trim().toUpperCase()) return true;
+    // Case matters: code-only places come back in capitals ("HSTNW"), but a station
+    // whose name happens to be its code comes back as a name ("Bray" for BRAY).
+    if (!name || name === (r.LocationCode ?? '').trim().toUpperCase()) return true;
     if (stations.byCode(r.LocationCode ?? '') || STATIONS_NAMED_JUNCTION.test(name)) return false;
     return PASSING_POINT.test(name);
   };

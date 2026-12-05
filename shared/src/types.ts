@@ -352,3 +352,33 @@ export interface StationBoard {
   minutes: number;
   entries: BoardEntry[];
 }
+
+/* ---------- Service updates (Irish Rail's posts and notices) ---------- */
+
+/** One of Irish Rail's service updates: a post on X, or a notice from irishrail.ie. */
+export interface ServiceUpdate {
+  /** "x:<post id>" or "rss:<guid>". */
+  id: string;
+  source: 'x' | 'rss';
+  /** "@IrishRail" or "irishrail.ie". */
+  author: string;
+  /** Notices have a title; posts don't. */
+  title?: string;
+  text: string;
+  /** The original post or notice. */
+  url: string;
+  /** When it was posted (ISO). */
+  at: string;
+  /** RSS notices: when it left irishrail.ie's feed (ISO), i.e. cleared. Absent while it's still up. */
+  until?: string;
+  /** Map station ids and line ids it names. */
+  stations: string[];
+  lines: string[];
+}
+
+export interface ServiceUpdatesResponse {
+  fetchedAt: string;
+  /** Whether X posts are being fetched (needs a key on the server). */
+  x: boolean;
+  updates: ServiceUpdate[];
+}

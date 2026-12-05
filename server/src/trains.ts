@@ -21,6 +21,11 @@ export const stations = buildStationIndex(network);
 /** Junctions drawn on the map, by name ("Cherryville Junction"): trains are reported at some of them. */
 const junctions = new Map(Object.values(network.nodes).filter((n) => n.kind === 'junction').map((n) => [normaliseName(n.name), n.id]));
 const junctionNamed = (name: string) => junctions.get(normaliseName(name));
+/** How many stations lie strictly between two map nodes along the line. */
+function stationsBetween(from: string, to: string): number {
+  const path = shortestPath(graph, from, to);
+  return path ? path.slice(1, -1).filter((id) => network.nodes[id]?.kind === 'station').length : Infinity;
+}
 
 function serviceFor(code: string): Train['service'] {
   switch (code[0]) {
@@ -186,6 +191,13 @@ export function normaliseTrains(
       if (!edge) {
         // A known place beyond the map's edge (Athy, Tullamore…): it has left the map.
         if (stations.place(unknownPlace)) { tracker.forgetStation(key); return; }
+        // Past the last station before an edge, on its way to a stop beyond it (A522,
+        // 5 Dec: "Departed Geashill next stop Tullamore", Geashill being a signal a few
+        // km past Portarlington): it has left the map too. Only when no station lies
+        // between, so a non-stop run out of Heuston that passes a signal stays on.
+        const exit = !resolve(nextName) ? stations.place(nextName) : undefined;
+        const lastId = tracker.lastStationOf(key);
+        if (exit && lastId && lastId !== exit && stationsBetween(lastId, exit) === 0) { tracker.forgetStation(key); return; }
         // Irish Rail's own position for it is nowhere near the map (e.g. "Clonydonnin",
         // a signal between Clara and Athlone): it has left the map too.
         if (lat && lon && !stations.nearest(lat, lon, OFF_MAP_KM)) { tracker.forgetStation(key); return; }

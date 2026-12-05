@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import { brotliCompress, constants as zlibConstants, gzip } from 'node:zlib';
 import { ALERTS, network } from '@tt/shared';
-import type { ConnectionOption, JourneyOption, JourneyResponse, MovementsResponse, StationTimetable, Train, TrainsResponse } from '@tt/shared';
+import type { ConnectionOption, JourneyOption, JourneyResponse, MovementsResponse, ServiceUpdatesResponse, StationTimetable, Train, TrainsResponse } from '@tt/shared';
 import { headsTowards, journeyFrom } from './journey.ts';
 import { buildGraph } from '@tt/shared';
 import { BoardCache, fixtureBoardXml } from './board.ts';
@@ -20,6 +20,7 @@ import { PlaceBook } from './places.ts';
 import { endOfServiceDay, GTFS_URL, Timetable } from './timetable.ts';
 import { generateVapidKeys, Pusher, validSubscription } from './push.ts';
 import { Alarms } from './alarms.ts';
+import { ServiceUpdates, type UpdateStore } from './serviceUpdates.ts';
 
 const PORT = Number(process.env.PORT ?? 3100); // not 3000: that's jake.ie's Next.js dev server
 const HOST = process.env.HOST ?? '127.0.0.1';
@@ -197,6 +198,21 @@ const alarms = new Alarms(
   (code, date) => latest.trains.find((t) => t.code === code && t.date === date),
   alarmStore,
 );
+// Irish Rail's service updates: its posts on X (with X_BEARER_TOKEN set; see
+// serviceUpdates.ts) and irishrail.ie's notices, for the map's feed. Kept in
+// the same database, so a restart neither loses them nor reads posts twice.
+let updateStore: UpdateStore | undefined;
+if (DB_PATH) {
+  try {
+    const { SqliteUpdateStore } = await import('./updateStore.ts');
+    updateStore = new SqliteUpdateStore(DB_PATH);
+  } catch (err) {
+    app.log.warn({ err, path: DB_PATH }, 'service updates: not saved between restarts (database could not be opened)');
+  }
+}
+const serviceUpdates = new ServiceUpdates({ net: network, bearer: process.env.X_BEARER_TOKEN || undefined, store: updateStore, log: app.log });
+if (!serviceUpdates.xEnabled) app.log.info('service updates: X_BEARER_TOKEN not set, so Irish Rail\'s X posts are off (irishrail.ie notices only)');
+
 // Alerts are off for now (shared/src/features.ts): none are kept or checked, and new ones are refused.
 if (!ALERTS) alarms.clear();
 else if (alarms.size) app.log.info({ alarms: alarms.size }, 'alarms: carried on from before the restart');
@@ -319,22 +335,38 @@ app.get(`${BASE}/api/trace/:code`, async (req, reply) => {
 });
 
 // Early punctuality stats from the recorder: overall, by service, worst routes and
-// the latest trains saved. ?days=N (1-365, default 60). Cached for a minute.
+// the latest trains saved. ?days=N (1-365, default 60). Cached for 5 minutes: it's a
+// few seconds' work over every stop (jake.ie/punctuality asks every 15 minutes).
 let statsCache: { key: number; at: number; body: unknown } | null = null;
 app.get(`${BASE}/api/stats`, async (req, reply) => {
   if (!recorder) return reply.code(503).send({ error: 'The recorder is off.' });
   const q = Number((req.query as { days?: string }).days ?? 60);
   const days = Number.isFinite(q) ? Math.min(365, Math.max(1, Math.round(q))) : 60;
   reply.header('Cache-Control', 'no-cache');
-  if (!statsCache || statsCache.key !== days || Date.now() - statsCache.at > 60_000) {
+  if (!statsCache || statsCache.key !== days || Date.now() - statsCache.at > 5 * 60_000) {
     statsCache = { key: days, at: Date.now(), body: recorder.summary(days) };
   }
   return statsCache.body;
 });
 
+// Irish Rail's latest service updates, newest first.
+app.get(`${BASE}/api/updates`, async (_req, reply) => {
+  reply.header('Cache-Control', 'no-cache');
+  const body: ServiceUpdatesResponse = { fetchedAt: new Date().toISOString(), x: serviceUpdates.xEnabled, updates: serviceUpdates.list() };
+  return body;
+});
+
+/** The disruption history: every notice from the last `days` (1–365, default 90) days. */
+app.get(`${BASE}/api/updates/history`, async (req, reply) => {
+  const days = Math.min(365, Math.max(1, Number((req.query as { days?: string }).days) || 90));
+  reply.header('Cache-Control', 'public, max-age=300');
+  return { fetchedAt: new Date().toISOString(), days, updates: serviceUpdates.history(days) };
+});
+
 app.get(`${BASE}/api/health`, async () => ({
   ok: lastError === null, lastError, fetchedAt: latest.fetchedAt, source: latest.source,
   alarms: alarms.size,
+  updates: { x: serviceUpdates.xEnabled, shown: serviceUpdates.list().length, lastError: serviceUpdates.lastError },
   stationCodes,
   recorder: recorder ? recorder.status() : null,
   timetable: { trips: timetable.size, loadedAt: timetable.loadedAt && new Date(timetable.loadedAt).toISOString(), validUntil: timetable.validUntil },
@@ -583,6 +615,21 @@ if (process.env.NODE_ENV === 'production' && existsSync(webDist)) {
 
 // Listen first so the frontend never sees ECONNREFUSED while the first poll runs.
 await app.listen({ port: PORT, host: HOST });
+// Service updates: irishrail.ie's feed every 5 minutes (it carries live disruptions,
+// "suspended between Pearse and Connolly", as well as planned works); X every 2 when
+// there's a key (X bills per post, and only new ones are asked for). Not in fixture mode (offline).
+if (USE_FIXTURE) {
+  // Offline: sample posts (fixtures/updates-x.json, made-up text in Irish Rail's style), dated just now.
+  const sample = JSON.parse(await readFile(new URL('../fixtures/updates-x.json', import.meta.url), 'utf8')) as { data: { id: string; text: string; minsAgo: number }[] };
+  serviceUpdates.addSample(sample.data.map((p) => ({ id: p.id, text: p.text, created_at: new Date(Date.now() - p.minsAgo * 60_000).toISOString() })));
+} else {
+  const X_EVERY_MS = Number(process.env.X_POLL_MS ?? 120_000);
+  void serviceUpdates.refreshX();
+  void serviceUpdates.refreshRss();
+  if (serviceUpdates.xEnabled) setInterval(() => void serviceUpdates.refreshX(), X_EVERY_MS).unref();
+  setInterval(() => void serviceUpdates.refreshRss(), 5 * 60_000).unref();
+  setInterval(() => serviceUpdates.prune(), 3600_000).unref();
+}
 await poll();
 setInterval(poll, USE_FIXTURE ? 60_000 : POLL_MS).unref();
 void warmBoards();

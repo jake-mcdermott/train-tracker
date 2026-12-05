@@ -74,6 +74,7 @@
           <a href="/"><span class="full">Jake McDermott</span><span class="short">Jake</span></a><span class="sep" aria-hidden="true">/</span><h1 class="here">Trains</h1>
         </nav>
         <div class="bar-right">
+          <button class="updates-btn" id="updates-btn" type="button" aria-label="Service updates" aria-pressed="false" title="Service updates"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11v2a1 1 0 0 0 1 1h2l5 4V6L6 10H4a1 1 0 0 0-1 1z"/><path d="M15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13"/></svg></button>
           <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Switch to dark theme">
             <span class="knob" aria-hidden="true">
               <svg class="sun" viewBox="0 0 24 24" fill="none" stroke="#121212" stroke-width="2.5" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M4.22 4.22l2.12 2.12M17.66 17.66l2.12 2.12M2 12h3M19 12h3M4.22 19.78l2.12-2.12M17.66 6.34l2.12-2.12"/></svg>
@@ -105,6 +106,7 @@
     </div>
     <aside class="panel" id="panel" hidden></aside>
     <aside class="panel board" id="station-board" hidden></aside>
+    <aside class="panel board updates" id="updates" hidden aria-label="Service updates"></aside>
     <div class="zoom">
       <button id="zoom-in" aria-label="Zoom in"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
       <button id="zoom-out" aria-label="Zoom out"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>

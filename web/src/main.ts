@@ -8,6 +8,7 @@ import { lastEvent, trainKind, trainTitle } from './describe.ts';
 import { buildGeometry, LINE_GAP, UNIT } from './geometry.ts';
 import { createStationBoard, homeStation, type ScheduledInfo } from './board.ts';
 import { createPanel } from './panel.ts';
+import { createUpdates } from './updates.ts';
 import { attachPanZoom } from './panzoom.ts';
 import { FRAME, FRAME_PX } from './scenery.ts';
 import { METRO_COLOUR, METRO_NAME, SHOW_METRO } from './metro.ts';
@@ -163,7 +164,7 @@ const panel = createPanel({
   isPill: (id) => { const st = geo.stationById.get(id); return !!st && (st.interchange || st.width > 1); },
   onChange: (code) => {
     for (const c of scheduled.keys()) if (c !== code) scheduled.delete(c);
-    if (code) stationBoard.close(); // one panel at a time
+    if (code) { stationBoard.close(); updates.close(); } // one panel at a time
     updateFocus(code);
     frame();
     setShareParam('train', code);
@@ -651,6 +652,7 @@ const endTap = (e: PointerEvent) => {
     if (stationBoard.picking) return; // missed: keep waiting for a station
     if (panel.selected) panel.close();
     if (stationBoard.selected) stationBoard.close();
+    updates.close(); // the service updates list goes too
   }
 };
 
@@ -704,6 +706,7 @@ const stationBoard = createStationBoard({
   net: network,
   linesAt: (id) => geo.stationById.get(id)?.lineIds ?? [],
   lineOfTrain: (code) => lineFor.get(code),
+  notices: (id) => updates.forStation(id),
   hasTrain: (code) => !!snapshot?.trains.some((t) => t.code === code && visible(t)),
   lateOf: (code) => { const t = snapshot?.trains.find((x) => x.code === code && visible(x)); return t ? trainDelay(t) : null; },
   // The same trains the station's marker shows, next to leave first.
@@ -722,16 +725,31 @@ const stationBoard = createStationBoard({
   onJourneyRoute: (legs) => showLegs(legs),
   onJourneyTrains: (codes) => { journeyTrains = codes ? new Set(codes) : null; frame(); },
   onChange: (id) => {
-    if (id) panel.close();
+    if (id) { panel.close(); updates.close(); }
     for (const [sid, el2] of stationEls) el2.classList.toggle('selected-station', sid === id);
     for (const [sid, l] of labelEls) l.classList.toggle('selected-station', sid === id);
     setShareParam('station', id);
   },
 });
-// Phone back button / gesture: close the open train or station rather than leave the site.
+// ── Irish Rail's service updates: the megaphone button, its list, and notices on boards ──
+const updates = createUpdates({
+  root: document.getElementById('updates')!,
+  button: document.getElementById('updates-btn')!,
+  net: network,
+  lineColour: (id) => network.lines.find((l) => l.id === id)?.colour ?? 'var(--ink)',
+  onOpen: () => { chooser.hidden = true; if (panel.selected) panel.close(); if (stationBoard.selected) stationBoard.close(); },
+  openStation: (id) => {
+    stationBoard.open(id);
+    const st = geo.stationById.get(id);
+    if (st) requestAnimationFrame(() => pz.centerOn(st.centre.x, st.centre.y, { width: sharedWidth(), animate: true, ...panelInsets() }));
+  },
+  onChange: () => {},
+});
+
+// Phone back button / gesture: close the open train, station or updates rather than leave the site.
 handleBack(
-  () => { chooser.hidden = true; if (panel.selected) panel.close(); if (stationBoard.selected) stationBoard.close(); },
-  () => !!panel.selected || !!stationBoard.selected,
+  () => { chooser.hidden = true; if (panel.selected) panel.close(); if (stationBoard.selected) stationBoard.close(); updates.close(); },
+  () => !!panel.selected || !!stationBoard.selected || updates.isOpen,
 );
 // A service worker is what lets Chrome, Brave, Edge and Samsung offer "Install app".
 if ('serviceWorker' in navigator) {

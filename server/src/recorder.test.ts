@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Train } from '@tt/shared';
 import { parseMovementsXml } from './movements.ts';
-import { ARRIVAL_GRACE_MS, isoDate, Recorder, segmentStats, SETTLE_MS, statsOf, VANISHED_MS, type RunStop } from './recorder.ts';
+import { ARRIVAL_GRACE_MS, dailyStats, intoCity, byStation, isoDate, Recorder, segmentStats, SETTLE_MS, statsOf, VANISHED_MS, type RunStop } from './recorder.ts';
 import { stations } from './trains.ts';
 
 const a902 = parseMovementsXml(readFileSync(new URL('../fixtures/movements/A902.xml', import.meta.url), 'utf8'), stations);
@@ -153,7 +153,7 @@ test('every figure is given by Irish Rail\'s, Switzerland\'s and Japan\'s rules,
   assert.deepEqual([st.stops, st.trains], [3, 1]);
   assert.deepEqual([st.onTimePct, st.swissPct, st.japanPct], [66.7, 66.7, 33.3]);
   assert.deepEqual(s.stations.byService.map((r) => [r.service, r.stops]), [['commuter', 3]]);
-  assert.deepEqual(s.onTimeRules, { irish: { dartCommuterMin: 5, intercityMin: 10 }, swiss: { underMin: 3 }, japan: { withinMin: 1 } });
+  assert.deepEqual(s.onTimeRules, { irish: { dartCommuterMin: 5, intercityMin: 10 }, swiss: { underMin: 3 }, japan: { withinMin: 1 }, eu: { withinMin: 5 } });
 });
 
 test('delay is put down to the stretch between stations, or the station, where it was gained', () => {
@@ -361,4 +361,77 @@ test('statsOf copes with hundreds of thousands of rows (Math.max(...rows) overfl
   const r = statsOf(rows);
   assert.equal(r.trains, 300_000);
   assert.equal(r.worstLateMin, 30);
+});
+
+test('daily punctuality, by service and for all trains, by each rule (for the status-page strips)', () => {
+  const rows = [
+    { date: '2026-11-24', service: 'dart', late: 30 }, // on time by every rule
+    { date: '2026-11-24', service: 'dart', late: 400 }, // late by every rule
+    { date: '2026-11-24', service: 'intercity', late: 500 }, // Irish: on time (10 min); Swiss and Japanese: late
+    { date: '2026-11-25', service: 'dart', late: 120 }, // Irish and Swiss on time; Japanese late
+  ];
+  const d = dailyStats(rows);
+  const row = (date: string, service: string) => d.find((x) => x.date === date && x.service === service)!;
+  assert.deepEqual(d.map((x) => `${x.date} ${x.service}`), ['2026-11-24 all', '2026-11-24 dart', '2026-11-24 intercity', '2026-11-25 all', '2026-11-25 dart']);
+  assert.deepEqual(row('2026-11-24', 'all'), { date: '2026-11-24', service: 'all', trains: 3, onTimePct: 66.7, swissPct: 33.3, japanPct: 33.3, euPct: 33.3 });
+  assert.deepEqual(row('2026-11-24', 'intercity'), { date: '2026-11-24', service: 'intercity', trains: 1, onTimePct: 100, swissPct: 0, japanPct: 0, euPct: 0 });
+  assert.deepEqual(row('2026-11-25', 'dart'), { date: '2026-11-25', service: 'dart', trains: 1, onTimePct: 100, swissPct: 100, japanPct: 0, euPct: 100 });
+});
+
+test('daily punctuality at every stop counts trains and station arrivals separately', () => {
+  const d = dailyStats([
+    { date: '2026-11-24', service: 'dart', late: 30, key: 'E101' },
+    { date: '2026-11-24', service: 'dart', late: 400, key: 'E101' },
+    { date: '2026-11-24', service: 'dart', late: 60, key: 'E102' },
+  ]);
+  assert.deepEqual(d.find((x) => x.service === 'all'), { date: '2026-11-24', service: 'all', trains: 2, stops: 3, onTimePct: 66.7, swissPct: 66.7, japanPct: 66.7, euPct: 66.7 });
+});
+
+test('into the city: each train\'s first city-centre arrival, by origin, skipping trains that start in the city', () => {
+  const rows: Parameters<typeof intoCity>[0] = [];
+  for (let i = 0; i < 30; i++) {
+    const key = `d|M${i}`;
+    rows.push({ origin: 'Maynooth', service: 'commuter', seq: 5, name: 'Drumcondra', key, late: 900 });
+    rows.push({ origin: 'Maynooth', service: 'commuter', seq: 8, name: 'Dublin Connolly', key, late: i < 15 ? 60 : 400 });
+    rows.push({ origin: 'Maynooth', service: 'commuter', seq: 9, name: 'Tara Street', key, late: 999 });
+    rows.push({ origin: 'Dublin Connolly', service: 'dart', seq: 2, name: 'Tara Street', key: `d|E${i}`, late: 0 });
+  }
+  rows.push({ origin: 'Howth', service: 'dart', seq: 9, name: 'Dublin Connolly', key: 'd|H1', late: 0 }); // too few
+  const out = intoCity(rows);
+  assert.equal(out.length, 1);
+  assert.equal(out[0]!.origin, 'Maynooth');
+  assert.equal(out[0]!.arrives, 'Dublin Connolly');
+  assert.equal(out[0]!.trains, 30);
+  assert.equal(out[0]!.onTimePct, 50);
+});
+
+test('worst stations: arrivals grouped by station, enough of them, least punctual first', () => {
+  const rows: Parameters<typeof byStation>[0] = [];
+  for (let i = 0; i < 4; i++) {
+    rows.push({ name: 'Connolly', service: 'dart', late: i < 2 ? 0 : 600, key: `c${i}` });
+    rows.push({ name: 'Bray', service: 'dart', late: 0, key: `b${i}` });
+  }
+  rows.push({ name: 'Lisburn', service: 'intercity', late: 9999, key: 'x' }); // too few
+  const out = byStation(rows, 4);
+  assert.deepEqual(out.map((r) => [r.station, r.onTimePct, r.stops]), [['Connolly', 50, 4], ['Bray', 100, 4]]);
+});
+
+test('stations saved as timing points because their name is their code are repaired once', async () => {
+  const { mkdtempSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { DatabaseSync } = await import('node:sqlite');
+  const path = join(mkdtempSync(join(tmpdir(), 'rec-')), 'trains.db');
+  new Recorder(path, { fetchStops: async () => null }); // creates the tables
+  const db = new DatabaseSync(path);
+  db.exec('PRAGMA user_version = 0');
+  const add = db.prepare(`INSERT INTO stops (date, code, seq, loc_code, name, node_id, kind, sched_arr, sched_dep, act_arr, act_dep, arr_late, dep_late, suspect)
+    VALUES ('2026-11-30', 'E220', ?, ?, ?, ?, 'timing', ?, ?, NULL, NULL, NULL, NULL, 0)`);
+  add.run(1, 'BRAY', 'Bray', 'BRAY', 100, 160); // called at Bray: repaired
+  add.run(2, 'BRAY', 'Bray', 'BRAY', null, 200); // passed Bray: left alone
+  add.run(3, 'HSTNW', 'HSTNW', null, 300, 360); // a real code-only place: left alone
+  db.close();
+  const rec = new Recorder(path, { fetchStops: async () => null });
+  const kinds = rec.query<{ seq: number; kind: string }>('SELECT seq, kind FROM stops ORDER BY seq').map((r) => `${r.seq} ${r.kind}`);
+  assert.deepEqual(kinds, ['1 stop', '2 timing', '3 timing']);
 });

@@ -126,14 +126,41 @@ test('timetable: journeys with one change, earliest arrival, no change too tight
   assert.deepEqual(
     js.map((j) => [j.legs[0].trainCode, j.via, j.legs[1].trainCode, j.changeMins, clock(j.departs), clock(j.arrives)]),
     [
-      // k1: the 08:29 leaves Connolly 2 min after it gets in (too tight); the 08:33 also calls at
-      // Drumcondra, but for the same arrival the shorter wait (Connolly, 6 min) wins.
-      ['P101', 'CNLLY', 'D201', 6, '08:00', '09:05'],
+      // k1: the 08:29 leaves Connolly 2 min after it gets in (too tight). The 08:33 comes
+      // back out through Drumcondra, which P101 passed on the way in: change there (a longer
+      // wait, but no riding into Connolly to come straight back out on the same train).
+      ['P101', 'DCDRA', 'D201', 15, '08:00', '09:05'],
       ['P103', 'CNLLY', 'D203', 6, '08:30', '09:35'],
     ],
   );
   // P099 (07:55, arriving 09:35) is beaten by P101 (leaves later, arrives sooner): not shown.
   assert.ok(!js.some((j) => j.legs[0].trainCode === 'P099'));
   const leg = js[0]!.legs[0];
-  assert.deepEqual([leg.from, leg.to, leg.date, leg.destination], ['ADMTN', 'CNLLY', '23 Oct 2026', node('TARA').apiName]);
+  assert.deepEqual([leg.from, leg.to, leg.date, leg.destination], ['ADMTN', 'DCDRA', '23 Oct 2026', node('TARA').apiName]);
+});
+
+test("timetable: a change at the first station you can catch the second train, not further on and back (Clonsilla to Malahide)", () => {
+  const ids = ['CLSLA', 'CNLLY', 'TARA', 'PERSE', 'GCDK', 'MHIDE'];
+  const node = (id: string) => network.nodes[id] as { apiName: string; lat: number; lon: number };
+  const stops = 'stop_id,stop_name,stop_lat,stop_lon\n' + ids.map((id) => `${id},${node(id).apiName},${node(id).lat},${node(id).lon}`).join('\n');
+  // A Maynooth-line train into Connolly that carries on to Grand Canal Dock; the Malahide DART
+  // passes Grand Canal Dock first, then Connolly ten minutes later.
+  const trips: [string, string, [string, string][]][] = [
+    ['m', 'P601', [['CLSLA', '22:32'], ['CNLLY', '22:55'], ['TARA', '22:58'], ['PERSE', '23:00'], ['GCDK', '23:03']]],
+    ['d', 'E301', [['GCDK', '23:14'], ['PERSE', '23:17'], ['TARA', '23:19'], ['CNLLY', '23:22'], ['MHIDE', '23:57']]],
+  ];
+  const zip = gtfsZip({
+    'stops.txt': stops,
+    'trips.txt': 'route_id,service_id,trip_id,trip_headsign,trip_short_name\n' + trips.map(([id, code, s]) => `r,ALL,${id},${node(s.at(-1)![0]).apiName},${code}`).join('\n'),
+    'stop_times.txt': 'trip_id,arrival_time,departure_time,stop_id,stop_sequence\n'
+      + trips.flatMap(([id, , s]) => s.map(([st, hm], k) => `${id},${hm}:00,${hm}:00,${st},${k + 1}`)).join('\n'),
+    'calendar.txt': 'service_id,monday,tuesday,wednesday,thursday,friday,saturday,sunday,start_date,end_date\nALL,1,1,1,1,1,1,1,20260101,20261231',
+    'calendar_dates.txt': 'service_id,date,exception_type',
+  });
+  const t = new Timetable(network);
+  t.load(zip);
+  const js = t.connections('CLSLA', 'MHIDE', at('2026-11-23T22:00:00Z'), at('2026-11-23T23:00:00Z'));
+  assert.equal(js.length, 1);
+  assert.equal(js[0]!.via, 'CNLLY');
+  assert.equal(js[0]!.changeMins, 27);
 });

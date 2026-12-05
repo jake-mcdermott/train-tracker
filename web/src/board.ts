@@ -1,7 +1,7 @@
 import type { BoardEntry, ConnectionLeg, ConnectionOption, JourneyOption, JourneyResponse, Network, StationBoard, StationTimetable, TimetableDeparture, TripTimes } from '@tt/shared';
 import { bestTrips, delayAt, isLate, normaliseName } from '@tt/shared';
 import { clock, esc, shortName } from './format.ts';
-import { delayChip, delayClass, timeHtml } from './delay.ts';
+import { delayChip, timeHtml } from './delay.ts';
 import { attachSheet } from './sheet.ts';
 import { SHARE_ICON, shareCurrent, toast } from './share.ts';
 import { api } from './base.ts';
@@ -20,6 +20,8 @@ export interface BoardDeps {
   linesAt(stationId: string): string[];
   /** Line a running train is drawn on, if we know it. */
   lineOfTrain(code: string): string | null | undefined;
+  /** Irish Rail's recent service updates naming a station, as notices for the top of its board (HTML, or ""). */
+  notices?(stationId: string): string;
   /** Whether a train is on the live map (rows for those are clickable). */
   hasTrain(code: string): boolean;
   /** Minutes late a train on the live map is running (null: not on the map, or not known). */
@@ -124,16 +126,18 @@ function compact(mins: number): string {
 }
 /** The countdown's weight: heavier under 3 minutes and when due (not orange: orange means late). */
 const countClass = (mins: number) => (mins <= 0 ? ' now' : mins < 3 ? ' soon' : '');
+/** Under the leaving time: "in 19 min", or "Leaving now". */
+const countText = (mins: number) => (mins <= 0 ? 'Leaving now' : `in ${compact(mins)}`);
 /**
- * Under the countdown: when the train leaves, by the one delay rule
- * (shared/src/delay.ts). Running late, the timetabled time struck through and
- * the new one: no extra line, so a late train's row is no taller than the rest.
+ * When the train leaves, by the one delay rule (shared/src/delay.ts): running
+ * late, the timetabled time struck through beside the new one.
  */
-function leavesAt(scheduled: string | null, leavesMs: number): { html: string; cls: string; lateBy: number } {
+function leavesAt(scheduled: string | null, leavesMs: number): { html: string; lateBy: number } {
   const sched = scheduled ? Date.parse(scheduled) : NaN;
-  const lateBy = Number.isFinite(sched) ? Math.round((leavesMs - sched) / 60_000) : 0;
-  const at = clock(new Date(leavesMs).toISOString());
-  return isLate(lateBy) ? { html: `<s>${clock(scheduled)}</s> ${at}`, cls: delayClass(lateBy), lateBy } : { html: `at ${at}`, cls: '', lateBy: 0 };
+  const iso = new Date(leavesMs).toISOString();
+  if (!Number.isFinite(sched)) return { html: clock(iso), lateBy: 0 };
+  const mins = Math.round((leavesMs - sched) / 60_000);
+  return { html: timeHtml(scheduled, { mins, at: iso }), lateBy: isLate(mins) ? mins : 0 };
 }
 /** A small change icon for the sub-line, in the second train's line colour. */
 const CHANGE_SMALL = '<svg class="j-chg" viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></svg>';
@@ -313,11 +317,9 @@ export function createStationBoard(d: BoardDeps) {
       if (!Number.isFinite(leaves)) continue;
       const mins = Math.round((leaves - now) / 60_000);
       const count = row.querySelector<HTMLElement>('.j-count');
-      if (count) count.className = `j-count${countClass(mins)}`;
-      const n = row.querySelector<HTMLElement>('.j-count-n');
-      if (n) n.textContent = compact(mins);
-      const at = row.querySelector<HTMLElement>('.j-at');
-      if (at) { const l = leavesAt(row.dataset.sched || null, leaves); at.innerHTML = l.html; at.className = `j-at${l.cls ? ` ${l.cls}` : ''}`; }
+      if (count) { count.className = `j-count${countClass(mins)}`; count.textContent = countText(mins); }
+      const dep = row.querySelector<HTMLElement>('.j-dep');
+      if (dep) dep.innerHTML = leavesAt(row.dataset.sched || null, leaves).html;
     }
   }, 15_000);
 
@@ -663,7 +665,7 @@ export function createStationBoard(d: BoardDeps) {
     const liveList = upcoming.length
       ? `<p class="b-span">${waiting.length ? 'Leaving' : 'Departures'} in the next ${board.minutes} minutes</p><ol class="b-rows">${upcoming.map(row).join('')}</ol>`
       : `<p class="b-empty">No ${waiting.length ? 'other ' : ''}departures in the next ${board.minutes} minutes.</p>`;
-    list.innerHTML = platform + liveList + laterHtml(new Set(rows.map((e) => `${e.trainCode}|${e.date}`)));
+    list.innerHTML = (d.notices?.(stationId) ?? '') + platform + liveList + laterHtml(new Set(rows.map((e) => `${e.trainCode}|${e.date}`)));
   }
 
   /** Below the live board: a button for the rest of the day, or those trains from the timetable. */
@@ -684,7 +686,7 @@ export function createStationBoard(d: BoardDeps) {
     return `<li class="b-row${open ? ' sched' : ''}" data-train="${esc(t.trainCode)}" ${schedAttrs(t.date, t.origin, t.destination, t.originTime)} style="--c:${lineCol}" ${open ? `role="button" tabindex="0" aria-label="See the ${esc(clock(t.departs))} to ${esc(shortName(t.destination))}"` : ''}>
       <span class="b-time">${clock(t.departs)}</span>
       <span class="b-bar" aria-hidden="true"></span>
-      <span class="b-dest"><span class="b-dest-name">${esc(shortName(t.destination))}</span>${delayChip(null, { timetable: true })}</span>
+      <span class="b-dest"><span class="b-dest-name">${esc(shortName(t.destination))}</span></span>
       <span class="b-due">${dueIn(due)}</span>
       <span class="b-live"></span>
     </li>`;
@@ -723,7 +725,7 @@ export function createStationBoard(d: BoardDeps) {
     const all = trips(journey);
     const shown = bestTrips(all, changesOn());
     // Column heads, once, rather than "Arrive" on every row.
-    const heads = `<p class="j-heads" aria-hidden="true"><span></span><span>Arrives</span><span>Takes</span><span>Leaves in</span><span></span></p>`;
+    const heads = `<p class="j-heads" aria-hidden="true"><span></span><span>Leaves</span><span>Takes</span><span>Arrives</span><span></span></p>`;
     if (shown.length) { list.innerHTML = `${heads}<ol class="b-rows">${shown.map(tripRow).join('')}</ol>`; return; }
     // Different lines (Adamstown → Maynooth): there's never a direct train, so don't
     // suggest one might turn up later. Same line: it's just a quiet spell.
@@ -756,7 +758,7 @@ export function createStationBoard(d: BoardDeps) {
       const live = d.hasTrain(l.trainCode);
       // Its delay: the map's number while it's on the map, else Irish Rail's board figure.
       const lm = c.timetabled ? null : d.lateOf(l.trainCode) ?? l.lateMins;
-      const status = c.timetabled ? delayChip(null, { timetable: true }) : delayChip(lm);
+      const status = c.timetabled ? '' : delayChip(lm);
       const col = colour(d.lineOfTrain(l.trainCode) ?? lineTo(l.trainCode, l.destination, l.trainType, l.from, l.to));
       return `<li class="jd-leg" style="--c:${col}">
         <div class="jd-stop"><span class="jd-time">${timeHtml(l.scheduledDeparture, delayAt(l.departs, l.scheduledDeparture, lm))}</span>${stationIcon({ pill: d.linesAt(l.from).length > 1 })}<span class="jd-place">${esc(nameOf(l.from))}</span></div>
@@ -769,18 +771,19 @@ export function createStationBoard(d: BoardDeps) {
       </li>`;
     };
     const change = c.via
-      ? `<li class="jd-change"><span class="jd-change-icon" aria-hidden="true">${CHANGE_ICON}</span><span class="jd-change-text"><b>Change at ${esc(nameOf(c.via))}</b><span>${c.changeMins} min to change trains</span></span></li>`
+      ? `<li class="jd-change"><span class="jd-change-icon" aria-hidden="true">${CHANGE_ICON}</span><span class="jd-change-text"><b>Change at ${esc(nameOf(c.via))}</b><span>${c.changeMins} min changeover</span></span></li>`
       : '';
     list.innerHTML = `<ol class="jd">${c.legs.map((l, i) => leg(l, i + 1)).join(change)}</ol>
     <p class="jd-note">${c.timetabled ? 'Times from the published timetable. Tap a train for its stops, live position and alerts.' : 'Tap a train for its stops, live position and alerts.'}</p>`;
   }
 
   /**
-   * A journey in the "Going to…" list, direct or with a change: when it gets
-   * you there (left, big, under "Arrives"), how long it takes, and how long until it leaves
-   * (right, big, live, under "Leaves in").
-   * Underneath, when it leaves and whether you change. The bar shows the
-   * train's line (both lines, split, for a change); the row opens the journey's page.
+   * A journey in the "Going to…" list, direct or with a change, read left to
+   * right like the trip itself: when it leaves (with a live "in 19 min" beside it,
+   * and "Direct" or where you change under it), how long it takes, and when it
+   * gets you there. Leaving is on the left because that's what people look for
+   * first; with arrival there, it was being read as the departure time. The bar
+   * shows the train's line (both lines, split, for a change); the row opens the journey's page.
    */
   function tripRow(t: ListTrip): string {
     const a = t.legs[0]!, b = t.legs[t.legs.length - 1]!;
@@ -797,16 +800,17 @@ export function createStationBoard(d: BoardDeps) {
     const arrivesIso = t.arrives != null ? new Date(t.arrives).toISOString() : null;
     const arrives = arrivesIso ? clock(arrivesIso) : '—';
     const arrivesHtml = arrivesIso ? timeHtml(b.scheduledArrival ?? arrivesIso, arrDelay) : '—';
-    const how = (t.via ? `${CHANGE_SMALL}<span>${esc(nameOf(t.via))}, ${t.changeMins} min</span>` : 'Direct') + (t.timetabled ? '<span class="j-tt">, timetable only</span>' : '');
+    // "⇄ Grand Canal Dock, 5 min changeover" or "Direct".
+    const how = t.via ? `${CHANGE_SMALL}<span>${esc(nameOf(t.via))}, ${t.changeMins} min changeover</span>` : '<span>Direct</span>';
     const label = `Arrive ${nameOf(destId!)} ${arrives}. Leaves ${clock(leavesIso)}${lateBy ? `, ${lateBy} min late` : ''}, `
-      + `${t.via ? `change at ${nameOf(t.via)}, ${t.changeMins} min to change` : 'direct'}. Show the journey`;
+      + `${t.via ? `change at ${nameOf(t.via)}, ${t.changeMins} min changeover` : 'direct'}. Show the journey`;
     return `<li class="b-row j-row${t.via ? ' j-change' : ''}${live ? ' live' : ' sched'}${standing ? ' here' : ''}" ${t.key}
       data-code="${esc(a.trainCode)}" data-sched="${esc(a.scheduledDeparture ?? '')}" data-dep="${esc(leavesIso)}"
       style="--c:${col1};--c2:${col2}" role="button" tabindex="0" aria-label="${esc(label)}">
       <span class="b-bar" aria-hidden="true"></span>
-      <span class="b-dest"><span class="j-arr">${arrivesHtml}</span><span class="j-sub">${how}</span></span>
+      <span class="b-dest"><span class="j-line"><span class="j-dep">${at.html}</span><span class="j-count${countClass(mins)}">${countText(mins)}</span></span><span class="j-sub">${how}</span></span>
       <span class="j-takes">${t.minutes != null && t.minutes > 0 ? compact(t.minutes) : ''}</span>
-      <span class="j-count${countClass(mins)}"><span class="j-count-n">${compact(mins)}</span><span class="j-at${at.cls ? ` ${at.cls}` : ''}">${at.html}</span></span>
+      <span class="j-end"><span class="j-arr">${arrivesHtml}</span></span>
       <span class="b-live">${live ? trainIcon(0) : ''}</span>
     </li>`;
   }

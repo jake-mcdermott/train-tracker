@@ -172,6 +172,11 @@ test('a location given only by its code is a timing point, not a stop', () => {
   const stops = parseMovementsXml(xml, stations);
   assert.equal(stops.find((s) => s.code === 'DCDRA')!.kind, 'timing');
   assert.equal(stops.find((s) => s.code === 'BBRDG')!.kind, 'stop');
+  // A station whose name is its code (Bray, BRAY) is still a stop.
+  const bray = parseMovementsXml(
+    xml.replace(/BBRDG/g, 'BRAY').replace('<LocationFullName>Broombridge</LocationFullName>', '<LocationFullName>Bray</LocationFullName>'), stations,
+  );
+  assert.equal(bray.find((s) => s.code === 'BRAY')!.kind, 'stop');
   // Railway places Irish Rail lists like stops, which trains only pass: not stops.
   const named = (name: string) => parseMovementsXml(
     xml.replace(/BBRDG/g, 'XXXXX').replace('<LocationFullName>Broombridge</LocationFullName>', `<LocationFullName>${name}</LocationFullName>`), stations,

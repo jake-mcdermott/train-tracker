@@ -172,6 +172,18 @@ test('a train past the map edge stays off it when it passes an unknown signal', 
   normaliseTrains(galway('Departed Portarlington next stop Tullamore'), tracker2, t);
   const [b] = normaliseTrains(galway('Departed Clonydonnin next stop Athlone', '53.3389', '-7.6128'), tracker2, t);
   assert.equal(b!.position, null);
+  // A signal just past Portarlington that no list names (A522, 5 Dec: Geashill): past the edge, off the map.
+  const tracker3 = new StateTracker();
+  normaliseTrains(galway('Departed Portarlington next stop Tullamore'), tracker3, t);
+  const [g] = normaliseTrains(galway('Departed Geashill next stop Tullamore'), tracker3, t);
+  assert.equal(g!.position, null);
+  const [g2] = normaliseTrains(galway('Arrived Geashill next stop Tullamore'), tracker3, t);
+  assert.equal(g2!.position, null);
+  // But a non-stop run out of Heuston passing a signal is still on the map, heading for the edge.
+  const tracker4 = new StateTracker();
+  normaliseTrains(galway('Departed Dublin Heuston next stop Tullamore'), tracker4, t);
+  const [h] = normaliseTrains(galway('Departed Inchicore Advance Starter next stop Tullamore'), tracker4, t);
+  assert.deepEqual([h!.position?.fromId, h!.position?.toId], ['HSTON', 'J_ATH']);
   // Coming back east: "Departed Clonydonnin next stop Clara" is off the map too.
   const [c] = normaliseTrains(galway('Departed Clonydonnin next stop Clara'), new StateTracker(), t);
   assert.equal(c!.position, null);

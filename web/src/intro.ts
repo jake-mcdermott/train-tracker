@@ -6,7 +6,7 @@
  * Shown once per browser after the map loads (never over a shared link or an
  * open panel); the "?" button under the zoom controls opens it again.
  */
-import { LEGEND_TRAINS, stationIcon, TRAIN_SHAPE, trainIcon } from './glyphs.ts';
+import { LEGEND_TRAINS, stationIcon, trainIcon } from './glyphs.ts';
 
 const SEEN_KEY = 'tt-intro-seen';
 const seen = () => { try { return localStorage.getItem(SEEN_KEY) === '1'; } catch { return false; } };
@@ -52,15 +52,6 @@ function slides(c: IntroColours) {
       art: `
         <div class="ix ix-key">
           ${LEGEND_TRAINS.map((l) => `<span class="ix-keyrow"><span class="ix-sym">${l.marker}</span>${l.label}</span>`).join('')}
-        </div>`,
-    },
-    {
-      title: 'Don’t blame me',
-      text: 'This all comes from Irish Rail’s live data, so if they get something wrong, it’ll be wrong here too. Trains between stations are a best guess.',
-      art: `
-        <div class="ix ix-caveat">
-          <svg class="legend-marker ix-stale" viewBox="-13 -8 26 16" width="78" height="48" aria-hidden="true"><g class="train">${TRAIN_SHAPE}</g><g class="badge" transform="translate(9 -5)"><circle r="5.5"/><text y="3" text-anchor="middle">?</text></g></svg>
-          <p class="t-issue">Irish Rail's data for this train looks wrong.</p>
         </div>`,
     },
   ];

@@ -24,19 +24,20 @@ Node process on `PORT` (default 3100, bound to `HOST`, default 127.0.0.1).
 
 ## Deploying
 
-The app runs on [Fly.io](https://fly.io) (`Dockerfile`, `fly.toml`): one always-on
-machine in London that polls Irish Rail and serves `/trains/*`. jake.ie (Next.js
-on Vercel) forwards `/trains` and `/trains/*` to it with a rewrite in its
-`next.config.ts`, so visitors only ever see jake.ie/trains.
+The app runs on a Hetzner server (repo `infra`) as one container from this
+`Dockerfile`: it polls Irish Rail and serves `/trains/*`. Caddy on the same box
+sends jake.ie/trains straight to it, so visitors only ever see jake.ie/trains.
+The SQLite database lives in `/srv/stack/data/trains` on the server, mounted at
+`/data`, and is backed up nightly.
 
-```bash
-fly launch --no-deploy   # first time only: creates the app from fly.toml
-fly deploy               # build and ship; run again after every change
-fly logs                 # watch it poll
-```
+A push to `main` runs the tests and type check, builds the image, pushes it to
+`ghcr.io/jake-mcdermott/train-tracker` and restarts the container
+(`.github/workflows/deploy.yml`). If the new one doesn't pass its healthcheck,
+the server goes back to the previous image.
 
-Check https://jake-trains.fly.dev/trains/api/health shows `"ok": true` (Irish
-Rail answering from Fly), then push jake.ie to switch on the rewrite.
+Check https://jake.ie/trains/api/health shows `"ok": true`.
+
+`fly.toml` is from the old Fly.io setup and goes once Fly is retired.
 
 ## Layout
 

@@ -183,6 +183,12 @@ export class Timetable {
    * `toId` (earliest arrival) from any station it calls at, allowing at least
    * `minChangeMs` to change. Journeys beaten by another (one leaving no earlier
    * and arriving no later) are dropped, so detours never show.
+   *
+   * Same arrival: for the same second train, change at the first station where
+   * you can catch it, rather than riding on and coming back through that
+   * station on it (Clonsilla to Malahide was changing at Grand Canal Dock for a
+   * DART that passes Connolly ten minutes later). Between different second
+   * trains, the shorter wait.
    */
   connections(fromId: string, toId: string, afterMs: number, untilMs: number, minChangeMs = MIN_CHANGE_MS): ConnectionOption[] {
     const days = serviceDays(afterMs, untilMs + MAX_WAIT_MS + 6 * 3600_000);
@@ -200,6 +206,7 @@ export class Timetable {
         // A train that goes there itself is a direct train, not a change.
         if ((reaches.get(ti) ?? -1) > si) continue;
         let pick: ConnectionOption | null = null;
+        let pickTrain = '';
         for (let k = si + 1; k < t1.stops.length; k++) {
           const x = t1.stops[k]!;
           if (!x.alight || x.station === fromId) continue;
@@ -216,8 +223,16 @@ export class Timetable {
               const out = start2 + b.dep * 1000;
               if (out < atX + minChangeMs || out > atX + MAX_WAIT_MS) continue;
               const arrives = start2 + c.arr * 1000;
-              // Earliest arrival; for the same arrival, the shortest wait.
-              if (pick && (arrives > Date.parse(pick.arrives) || (arrives === Date.parse(pick.arrives) && out - atX >= pick.changeMins * 60_000))) continue;
+              // Earliest arrival. Same arrival: the same second train is kept where it was
+              // first caught (stations come in order, so that's the earliest change); a
+              // different one only for a shorter wait.
+              const train2 = `${tj}|${d2.ymd}`;
+              if (pick) {
+                const pickArr = Date.parse(pick.arrives);
+                if (arrives > pickArr) continue;
+                if (arrives === pickArr && (train2 === pickTrain || out - atX >= pick.changeMins * 60_000)) continue;
+              }
+              pickTrain = train2;
               pick = {
                 legs: [
                   this.leg(t1, si, k, start, day.trainDate, fromId, x.station),

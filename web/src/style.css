@@ -24,6 +24,8 @@
   --sign-bg: #16181d; --sign-ink: #ffffff; --sign-muted: #b4b9c1; --sign-late: #ff922b; --sign-very-late: #ff6b6b;
   /* Late (2–9 min) and very late (10+): the only things orange and red mean (see delay.ts). */
   --late: #c4470a; --very-late: #c92a2a;
+  /* Irish Rail's service updates: blue, so it's never mistaken for lateness. */
+  --info: #1864ab;
   --edge: color-mix(in srgb, var(--ink) 28%, transparent);
   --station-sel: #a87600; /* selected station's name: a deep amber that reads on the light map */
   --hover: #f1f0ea;
@@ -746,6 +748,7 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
   --ok: #51cf66;
   --live: #40c057;
   --late: #ff922b; --very-late: #ff6b6b;
+  --info: #74c0fc;
 }
 /* Water drawn with inline colours (so it never falls back to black) gets its dark shades here. */
 :root[data-theme="dark"] .ripples path:nth-child(1) { stroke: #13304a; }
@@ -799,9 +802,6 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .ix-keyrow { display: flex; align-items: center; gap: 12px; }
 .ix-sym { flex: none; width: 60px; display: grid; place-items: center; }
 .ix-sym .legend-marker { margin: 0; }
-.ix-caveat { gap: 10px; }
-.ix-caveat .legend-marker { margin: 0; }
-.ix-caveat .t-issue { margin: 0; cursor: default; }
 .ix-keyrow .glyph-station { width: 30px; height: 20px; }
 @media (prefers-reduced-motion: reduce) { .intro-card { transition: none; } }
 
@@ -882,23 +882,32 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 .j-sug-lines i { display: block; width: 14px; height: 5px; border-radius: 3px; background: var(--c); }
 .j-sug.on, .j-sug:hover { background: var(--hover); }
 .j-sub { color: var(--muted); font-size: 12.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-/* "Going to…": one list of journeys, direct or with a change. Arrival on the left, countdown to leaving on the right. */
-.j-row { grid-template-columns: 6px 1fr 54px 78px 22px; min-height: 56px; }
+/* "Going to…": one list of journeys, direct or with a change, read like the trip:
+   leaves (and in how long) on the left, takes, then arrives (and direct or where you change) on the right. */
+.j-row { grid-template-columns: 6px 1fr 62px 92px 22px; min-height: 56px; }
 .j-takes { font-size: 14px; color: var(--muted); white-space: nowrap; text-align: right; font-variant-numeric: tabular-nums; }
 /* "⇄ Connolly, 8 min" or "Direct": one line, whatever the row. */
 .j-row .j-sub { display: flex; align-items: center; gap: 5px; min-width: 0; }
 .j-row .j-sub span { overflow: hidden; text-overflow: ellipsis; }
 .j-chg { flex: none; color: var(--muted); }
-/* Column heads over the list: "Arrives" over the times, "Leaves in" over the countdowns. */
+/* Column heads over the list: "Leaves", "Takes", "Arrives". */
 .j-heads {
-  display: grid; grid-template-columns: 6px 1fr 54px 78px 22px; column-gap: 12px;
+  display: grid; grid-template-columns: 6px 1fr 62px 92px 22px; column-gap: 12px;
   margin: 0 -10px 2px; padding: 0 10px; font-size: 12.5px; color: var(--muted);
 }
 .j-heads span:nth-child(3), .j-heads span:nth-child(4) { text-align: right; }
 .j-arr { font-family: var(--font-map); font-size: 18px; font-weight: 700; white-space: nowrap; }
-.j-count { display: grid; justify-items: end; font-size: 18px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
-/* When it leaves, under the countdown; late: the timetabled time struck through, then the new one. */
-.j-at { font-size: 12.5px; font-weight: 500; color: var(--muted); }
+.j-dep { font-family: var(--font-map); font-size: 18px; font-weight: 700; white-space: nowrap; font-variant-numeric: tabular-nums; }
+/* Late: the timetabled time small above the real one (as on the station board), so the row stays narrow. */
+.j-dep { display: inline-grid; }
+.j-dep .was, .j-arr .was { display: block; font-family: var(--font-ui, inherit); font-size: 11.5px; font-weight: 500; line-height: 1.1; margin: 0; }
+.j-arr { display: grid; justify-items: end; }
+/* The leaving time with its live countdown beside it ("13:40  in 40 min"). */
+.j-line { display: flex; align-items: flex-end; align-items: last baseline; gap: 8px; min-width: 0; }
+.j-count { font-size: 12.5px; font-weight: 500; color: var(--muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.j-count.soon, .j-count.now { color: var(--ink); }
+/* Arrives, on the right. */
+.j-end { display: grid; justify-items: end; text-align: right; min-width: 0; }
 /* "Show changes", under "Going to…" on the station sign. */
 .j-opt { display: inline-flex; align-items: center; gap: 8px; margin: 10px 0 0; font-size: 14px; color: var(--sign-ink); cursor: pointer; }
 .j-opt-box { width: 18px; height: 18px; margin: 0; accent-color: var(--sign-ink); cursor: pointer; }
@@ -925,14 +934,12 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
 /* Board and journey times: the timetabled time small above the real one, so columns stay narrow. */
 .b-time .was, .jd-time .was { display: block; font-size: 11.5px; line-height: 1.1; }
 .b-time .now, .jd-time .now { display: block; }
-.j-arr .was { font-family: var(--font-ui, inherit); font-size: 12.5px; font-weight: 500; margin-right: 2px; }
 .j-at s { opacity: 0.8; }
 .b-sub { display: flex; gap: 6px; align-items: baseline; min-width: 0; }
 .b-sub .j-sub { flex: 0 1 auto; }
-.j-tt { font-style: italic; }
 /* The journey countdown gets heavier as it nears, but stays ink: orange means late. */
-.j-count.soon .j-count-n { font-weight: 800; }
-.j-count.now .j-count-n { font-weight: 800; text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 3px; }
+.j-count.soon { font-weight: 700; }
+.j-count.now { font-weight: 800; }
 
 /* The train panel's stop list while it loads: rows shaped like the stops to come. */
 .s-loading { padding: 10px 0 4px; opacity: 0; animation: sk-in 0.2s ease-out 0.15s forwards; }
@@ -952,3 +959,44 @@ body:has(.panel.open) .zoom { right: calc(var(--side-w) + 28px); }
   .s-loading { animation: none; opacity: 1; }
   .s-loading .sk-dot, .s-loading .sk-bar, .s-loading .sk-time { animation: none; background: var(--sk); }
 }
+
+/* ── Irish Rail's service updates (web/src/updates.ts) ──
+   A megaphone in the header beside the light/dark switch (a dot: something new in
+   the last couple of hours), a panel listing them, and a notice at the top of a named station's board. */
+.updates-btn {
+  position: relative; flex: none; display: grid; place-items: center; width: 32px; height: 32px; padding: 0;
+  border: 0; border-radius: 50%; background: none; color: var(--crumb-here); cursor: pointer;
+}
+.updates-btn svg { width: 20px; height: 20px; }
+.updates-btn:hover, .updates-btn[aria-pressed='true'] { background: color-mix(in srgb, var(--crumb-here) 10%, transparent); }
+.updates-btn:focus-visible { outline: 2px solid var(--crumb-here); outline-offset: 2px; }
+.updates-btn.fresh::after {
+  content: ''; position: absolute; top: 4px; right: 3px; width: 8px; height: 8px; border-radius: 50%;
+  background: var(--info); box-shadow: 0 0 0 2px var(--outside);
+}
+.u-head .u-title { display: flex; align-items: center; gap: 10px; margin: 0; font-family: var(--font-map); font-size: 24px; font-weight: 700; }
+.u-head .u-title svg { width: 22px; height: 22px; }
+.u-more { margin: 4px 0 0; padding-top: 12px; border-top: 1px solid var(--rule-soft); font-size: 13px; }
+.u-more a { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+.u-items { list-style: none; margin: 0; padding: 0; }
+.u-item { padding: 14px 0; }
+.u-item + .u-item { border-top: 1px solid var(--rule-soft); }
+.u-meta { margin: 0 0 4px; font-size: 12.5px; color: var(--muted); }
+.u-meta b { color: var(--ink); font-weight: 600; }
+.u-item-title { margin: 0 0 4px; font-size: 15px; font-weight: 700; line-height: 1.35; }
+.u-text { margin: 0 0 8px; line-height: 1.45; }
+.u-tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 8px; }
+.u-line, .u-station { font: inherit; font-size: 12px; line-height: 1.5; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--rule-soft); background: var(--land); color: var(--ink); }
+.u-line { border-left: 4px solid var(--c); }
+.u-station { cursor: pointer; }
+.u-station:hover { background: var(--hover); }
+.u-link { font-size: 13px; color: var(--muted); }
+.u-link:hover { color: var(--ink); }
+.u-notice {
+  display: flex; align-items: flex-start; gap: 10px; margin: 4px 0 14px; padding: 10px 12px;
+  border-radius: 6px; background: var(--hover); border-left: 4px solid var(--info);
+}
+.u-notice svg { flex: none; margin-top: 2px; color: var(--info); }
+.u-notice p { margin: 0; display: grid; gap: 3px; font-size: 13.5px; line-height: 1.4; }
+.u-notice span { color: var(--muted); font-size: 12px; }
+.u-notice a { color: inherit; }

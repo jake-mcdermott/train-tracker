@@ -1,0 +1,10 @@
+{
+  "_note": "Made-up sample posts in the style of Irish Rail's, for fixture mode and tests. Not real.",
+  "data": [
+    { "id": "1990000000000000005", "minsAgo": 6, "text": "DART services are operating with delays of up to 15 minutes this evening due to a signalling fault at Howth Junction &amp; Donaghmede. We apologise for the inconvenience." },
+    { "id": "1990000000000000004", "minsAgo": 42, "text": "Update: The 17:05 Connolly to Sligo service is now operating 20 minutes late due to an earlier train fault at Maynooth." },
+    { "id": "1990000000000000003", "minsAgo": 95, "text": "Northern Commuter services are now running to schedule following the earlier level crossing issue near Drogheda." },
+    { "id": "1990000000000000002", "minsAgo": 180, "text": "Lansdowne Road station will close from 18:00 this evening for the match. Please use Grand Canal Dock or Sandymount." },
+    { "id": "1990000000000000001", "minsAgo": 400, "text": "Kildare line services are subject to delays of 10 minutes due to a speed restriction between Hazelhatch and Sallins." }
+  ]
+}

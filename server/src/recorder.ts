@@ -52,6 +52,8 @@ const onTimeLimit = (service: string) => (service === 'intercity' ? ON_TIME_SECS
  */
 export const SWISS_LIMIT_SECS = 180; // under this
 export const JAPAN_LIMIT_SECS = 60; // up to and including this
+/** The EU's usual passenger threshold (ERA): 5 min for every train, no intercity allowance. */
+export const EU_LIMIT_SECS = 300; // up to and including this
 
 export interface RecorderDeps {
   /** The train's stop-by-stop record, or null if Irish Rail has none (yet). `trainDate` is Irish Rail's own ("26 Oct 2026"). */
@@ -98,6 +100,7 @@ export interface StatsRow {
   swissPct: number | null;
   /** On time by the Japanese rule: no more than 1 minute late. */
   japanPct: number | null;
+  euPct: number | null;
   avgLateMin: number | null;
   medianLateMin: number | null;
   p90LateMin: number | null;
@@ -251,7 +254,7 @@ export interface StatsSummary {
   /** On time, as Irish Rail defines it (NTA): within 5 min for DART and commuter, 10 min for intercity, at the last stop. */
   onTimeRule: { dartCommuterMin: number; intercityMin: number };
   /** The three yardsticks every figure is given by: Irish Rail's, Switzerland's and Japan's. */
-  onTimeRules: { irish: { dartCommuterMin: number; intercityMin: number }; swiss: { underMin: number }; japan: { withinMin: number } };
+  onTimeRules: { irish: { dartCommuterMin: number; intercityMin: number }; swiss: { underMin: number }; japan: { withinMin: number }; eu: { withinMin: number } };
   /** Trains still to be recorded: dropped out of the feed, waiting until they should have arrived. */
   pending: number;
   overall: StatsRow;
@@ -264,6 +267,104 @@ export interface StatsSummary {
   segments: SegmentsSummary;
   /** The 25 most recently saved trains, with lateness at their last stop (or where it was measured). */
   recent: RecentJourney[];
+  /** Day by day, oldest first: on time by each rule, for all trains and by service (for jake.ie/punctuality's status-page strips). */
+  /** Arriving in Dublin city centre, by where the train started. */
+  intoCity: IntoCityRow[];
+  /** Punctuality at each station with enough arrivals, least punctual first (Irish rule). */
+  byStation: StationStatsRow[];
+  daily: DailyRow[];
+  /** The same, measured at every station arrival rather than the last stop. */
+  dailyStops: DailyRow[];
+}
+
+/** One service day's punctuality (service "all" for every train). */
+export interface DailyRow {
+  /** Service day, YYYY-MM-DD. */
+  date: string;
+  service: string;
+  trains: number;
+  /** Station arrivals, for per-stop rows. */
+  stops?: number;
+  onTimePct: number;
+  swissPct: number;
+  japanPct: number;
+  euPct: number;
+}
+
+const MIN_STATION_STOPS = 200;
+
+export interface StationStatsRow extends StationsRow { station: string }
+
+/** Punctuality at each station (arrivals there), for stations with at least MIN_STATION_STOPS, least punctual first. */
+export function byStation(rows: { name: string; service: string; late: number; key: unknown }[], min = MIN_STATION_STOPS): StationStatsRow[] {
+  const groups = new Map<string, (typeof rows)[number][]>();
+  for (const r of rows) {
+    const g = groups.get(r.name);
+    if (g) g.push(r); else groups.set(r.name, [r]);
+  }
+  return [...groups]
+    .filter(([, rs]) => rs.length >= min)
+    .map(([station, rs]) => ({ station, ...stationsOf(rs, new Set(rs.map((r) => r.key)).size) }))
+    .sort((a, b) => (a.onTimePct ?? 0) - (b.onTimePct ?? 0) || (b.p90LateMin ?? 0) - (a.p90LateMin ?? 0));
+}
+
+/** Dublin city-centre stations, as the feed names them. */
+export const CITY = /^(Dublin Connolly|Dublin Heuston|Dublin Pearse|Tara Street|Grand Canal Dock|Docklands)$/;
+const MIN_CITY_TRAINS = 30;
+
+export interface IntoCityRow extends StationsRow {
+  origin: string;
+  /** The city station these trains most often reach first. */
+  arrives: string;
+}
+
+/**
+ * Punctuality on arrival in the city centre: each train's first city-centre
+ * station, for trains that started outside it, grouped by where they started.
+ */
+export function intoCity(rows: { origin: string | null; service: string; seq: number; name: string; key: unknown; late: number }[]): IntoCityRow[] {
+  const first = new Map<unknown, (typeof rows)[number]>();
+  for (const r of rows) {
+    if (!r.origin || CITY.test(r.origin) || !CITY.test(r.name)) continue;
+    const f = first.get(r.key);
+    if (!f || r.seq < f.seq) first.set(r.key, r);
+  }
+  const byOrigin = new Map<string, (typeof rows)[number][]>();
+  for (const r of first.values()) byOrigin.set(r.origin!, [...(byOrigin.get(r.origin!) ?? []), r]);
+  return [...byOrigin]
+    .filter(([, rs]) => rs.length >= MIN_CITY_TRAINS)
+    .map(([origin, rs]) => {
+      const at = new Map<string, number>();
+      for (const r of rs) at.set(r.name, (at.get(r.name) ?? 0) + 1);
+      const arrives = [...at].sort((a, b) => b[1] - a[1])[0]![0];
+      return { origin, arrives, ...stationsOf(rs, rs.length) };
+    })
+    .sort((a, b) => b.trains - a.trains);
+}
+
+/**
+ * Day-by-day punctuality, by service and for all trains together, oldest day first.
+ * Rows are trains, or station arrivals with `key` naming their train (then `trains`
+ * counts distinct trains and `stops` the arrivals).
+ */
+export function dailyStats(rows: { date: string; service: string; late: number; key?: unknown }[]): DailyRow[] {
+  const groups = new Map<string, { date: string; service: string; n: number; keys: Set<unknown>; irish: number; swiss: number; japan: number; eu: number }>();
+  const add = (date: string, service: string, late: number, svc: string, key: unknown) => {
+    const k = `${date}|${service}`;
+    const g = groups.get(k) ?? { date, service, n: 0, keys: new Set<unknown>(), irish: 0, swiss: 0, japan: 0, eu: 0 };
+    g.n++;
+    if (key != null) g.keys.add(key);
+    if (late <= onTimeLimit(svc)) g.irish++;
+    if (late < SWISS_LIMIT_SECS) g.swiss++;
+    if (late <= JAPAN_LIMIT_SECS) g.japan++;
+    if (late <= EU_LIMIT_SECS) g.eu++;
+    groups.set(k, g);
+  };
+  for (const r of rows) { add(r.date, r.service, r.late, r.service, r.key); add(r.date, 'all', r.late, r.service, r.key); }
+  const p = (x: number, n: number) => Math.round((1000 * x) / n) / 10;
+  return [...groups.values()]
+    .sort((a, b) => a.date.localeCompare(b.date) || a.service.localeCompare(b.service))
+    .map((g) => ({ date: g.date, service: g.service, trains: g.keys.size || g.n, ...(g.keys.size ? { stops: g.n } : {}), onTimePct: p(g.irish, g.n), swissPct: p(g.swiss, g.n), japanPct: p(g.japan, g.n), euPct: p(g.eu, g.n) }));
 }
 
 /** "26 Oct 2026" → "2026-10-26" (Irish Rail's TrainDate). */
@@ -281,7 +382,7 @@ export const trainDateOf = (iso: string) => `${iso.slice(8, 10)} ${MON[Number(is
 
 /** Punctuality figures for a list of lateness values at the last stop (seconds) and their services. */
 export function statsOf(rows: { service: string; late: number }[]): StatsRow {
-  if (!rows.length) return { trains: 0, onTimePct: null, swissPct: null, japanPct: null, avgLateMin: null, medianLateMin: null, p90LateMin: null, worstLateMin: null, nearMiss: 0 };
+  if (!rows.length) return { trains: 0, onTimePct: null, swissPct: null, japanPct: null, euPct: null, avgLateMin: null, medianLateMin: null, p90LateMin: null, worstLateMin: null, nearMiss: 0 };
   const r1 = (x: number) => Math.round(x * 10) / 10;
   const pct = (n: number) => r1((100 * n) / rows.length);
   const onTime = rows.filter((r) => r.late <= onTimeLimit(r.service)).length;
@@ -294,6 +395,7 @@ export function statsOf(rows: { service: string; late: number }[]): StatsRow {
     onTimePct: pct(onTime),
     swissPct: pct(rows.filter((r) => r.late < SWISS_LIMIT_SECS).length),
     japanPct: pct(rows.filter((r) => r.late <= JAPAN_LIMIT_SECS).length),
+    euPct: pct(rows.filter((r) => r.late <= EU_LIMIT_SECS).length),
     avgLateMin: r1(late.reduce((a, b) => a + b, 0) / late.length),
     medianLateMin: r1(mid),
     p90LateMin: r1(rank(0.9)),
@@ -308,7 +410,7 @@ export function statsOf(rows: { service: string; late: number }[]): StatsRow {
 function stationsOf(rows: { service: string; late: number }[], trains: number): StationsRow {
   const r = statsOf(rows);
   return {
-    stops: r.trains, trains, onTimePct: r.onTimePct, swissPct: r.swissPct, japanPct: r.japanPct,
+    stops: r.trains, trains, onTimePct: r.onTimePct, swissPct: r.swissPct, japanPct: r.japanPct, euPct: r.euPct,
     avgLateMin: r.avgLateMin, medianLateMin: r.medianLateMin, p90LateMin: r.p90LateMin,
   };
 }
@@ -423,6 +525,19 @@ export class Recorder {
         PRIMARY KEY (date, code)
       ) WITHOUT ROWID;
     `);
+    // Repairs, run once each (user_version counts them).
+    const version = Number((this.db.prepare('PRAGMA user_version').get() as { user_version: number }).user_version);
+    if (version < 1) {
+      // Stations whose name is their own code (Bray, BRAY) were saved as timing points
+      // until December 2026. A real pass has no timetabled arrival and departure, so
+      // a row with both was a call.
+      this.db.exec(`
+        UPDATE stops SET kind = 'stop'
+        WHERE kind = 'timing' AND name <> upper(name) AND upper(name) = upper(loc_code)
+          AND sched_arr IS NOT NULL AND sched_dep IS NOT NULL;
+        PRAGMA user_version = 1;
+      `);
+    }
     type Row = { date: string; code: string; train_date: string; service: Train['service']; origin: string | null; destination: string | null; origin_time: string | null; issues: string; next_try: number };
     for (const r of this.db.prepare('SELECT * FROM pending').all() as unknown as Row[]) {
       this.followed.set(`${r.date}|${r.code}`, {
@@ -631,14 +746,29 @@ export class Recorder {
     const routeOf = (r: Row) => `${r.origin ?? ''}|${r.destination ?? ''}`;
     // Every station arrival of the counted trains (not their first station, not
     // timing points, not suspect or estimated times), with its train's service and route.
+    // Kept lean: there are hundreds of thousands of these over 90 days, and the
+    // server has 512 MB. Each row points at its train (no per-row strings), and
+    // station names are only kept for city-centre arrivals (for intoCity).
     const countedBy = new Map(counted.map((r) => [`${r.date}|${r.code}`, r]));
-    type StopRow = { date: string; code: string; late: number };
-    const stationRows = (this.db.prepare(`SELECT s.date, s.code, coalesce(s.arr_late, s.dep_late) AS late
+    const routeBy = new Map(counted.map((r) => [r, routeOf(r)]));
+    type StopRow = { date: string; code: string; seq: number; name: string; late: number };
+    // One string per station name, however many rows mention it.
+    const names = new Map<string, string>();
+    const intern = (x: string) => { const had = names.get(x); if (had != null) return had; names.set(x, x); return x; };
+    type StationRow = { key: Row & { late: number }; date: string; service: string; name: string; late: number };
+    const stationRows: StationRow[] = [];
+    const cityRows: { key: Row; origin: string | null; service: string; seq: number; name: string; late: number }[] = [];
+    for (const st of this.db.prepare(`SELECT s.date, s.code, s.seq, s.name, coalesce(s.arr_late, s.dep_late) AS late
         FROM stops s JOIN journeys j ON j.date = s.date AND j.code = s.code
         WHERE j.date >= ? AND s.kind IN ('stop', 'destination') AND coalesce(s.suspect, 0) = 0
-          AND coalesce(s.arr_late, s.dep_late) IS NOT NULL AND NOT ${ESTIMATED('s')}`).all(since) as unknown as StopRow[])
-      .flatMap((st) => { const j = countedBy.get(`${st.date}|${st.code}`); return j ? [{ service: j.service, route: routeOf(j), key: `${st.date}|${st.code}`, late: Number(st.late) }] : []; });
-    const stationsBy = (keep: (r: (typeof stationRows)[number]) => boolean) => {
+          AND coalesce(s.arr_late, s.dep_late) IS NOT NULL AND NOT ${ESTIMATED('s')}`).iterate(since) as unknown as Iterable<StopRow>) {
+      const j = countedBy.get(`${st.date}|${st.code}`);
+      if (!j) continue;
+      const late = Number(st.late);
+      stationRows.push({ key: j, date: j.date, service: j.service, name: intern(st.name), late });
+      if (CITY.test(st.name)) cityRows.push({ key: j, origin: j.origin, service: j.service, seq: Number(st.seq), name: st.name, late });
+    }
+    const stationsBy = (keep: (r: StationRow) => boolean) => {
       const rs = stationRows.filter(keep);
       return stationsOf(rs, new Set(rs.map((r) => r.key)).size);
     };
@@ -650,20 +780,23 @@ export class Recorder {
           (coalesce(s.suspect, 0) = 1 OR ${ESTIMATED('s')}) AS bad
         FROM stops s JOIN journeys j ON j.date = s.date AND j.code = s.code
         WHERE j.date >= ? AND s.kind IN ('origin', 'stop', 'destination')
-        ORDER BY s.date, s.code, s.seq`).all(since) as unknown as RunRow[]) {
+        ORDER BY s.date, s.code, s.seq`).iterate(since) as unknown as Iterable<RunRow>) {
       const key = `${r.date}|${r.code}`;
       if (!countedBy.has(key)) continue;
       const list = runs.get(key) ?? [];
-      list.push(r.bad ? { name: r.name, node: r.node_id, arrLate: null, depLate: null }
-        : { name: r.name, node: r.node_id, arrLate: r.arr_late == null ? null : Number(r.arr_late), depLate: r.dep_late == null ? null : Number(r.dep_late) });
+      const name = intern(r.name), node = r.node_id == null ? null : intern(r.node_id);
+      list.push(r.bad ? { name, node, arrLate: null, depLate: null }
+        : { name, node, arrLate: r.arr_late == null ? null : Number(r.arr_late), depLate: r.dep_late == null ? null : Number(r.dep_late) });
       runs.set(key, list);
     }
     const byService = [...group((r) => r.service)].map(([service, rs]) => ({ service, ...statsOf(rs) })).sort((a, b) => b.trains - a.trains);
     const byRoute = [...group(routeOf)]
       .filter(([, rs]) => rs.length >= MIN_ROUTE_TRAINS)
-      .map(([k, rs]) => { const [origin, destination] = k.split('|') as [string, string]; return { origin, destination, ...statsOf(rs), stations: stationsBy((st) => st.route === k) }; })
+      .map(([k, rs]) => { const [origin, destination] = k.split('|') as [string, string]; return { k, origin, destination, ...statsOf(rs) }; })
       .sort((a, b) => (a.onTimePct ?? 0) - (b.onTimePct ?? 0) || (b.p90LateMin ?? 0) - (a.p90LateMin ?? 0))
-      .slice(0, 15);
+      .slice(0, 15)
+      // Per-stop figures only for the 15 shown (each is a pass over every station row).
+      .map(({ k, ...r }) => ({ ...r, stations: stationsBy((st) => routeBy.get(st.key) === k) }));
     // Why trains were left out, by where they were going and how they ended.
     const left = new Map<string, ExcludedGroup>();
     for (const r of rows) {
@@ -697,6 +830,7 @@ export class Recorder {
         irish: { dartCommuterMin: ON_TIME_SECS.other / 60, intercityMin: ON_TIME_SECS.intercity / 60 },
         swiss: { underMin: SWISS_LIMIT_SECS / 60 },
         japan: { withinMin: JAPAN_LIMIT_SECS / 60 },
+        eu: { withinMin: EU_LIMIT_SECS / 60 },
       },
       pending: Number((this.db.prepare('SELECT count(*) AS n FROM pending').get() as { n: number }).n),
       overall: statsOf(counted),
@@ -713,6 +847,10 @@ export class Recorder {
           j.origin_time AS originTime, j.outcome AS outcome, j.trusted AS trusted, ${MEASURED('late', 'measuredAt')}
         FROM journeys j ORDER BY j.recorded_at DESC LIMIT 25`).all() as unknown as (Omit<RecentJourney, 'lateMin'> & { late: number | null })[])
         .map(({ late, ...r }) => ({ ...r, lateMin: late == null ? null : Math.round(late / 6) / 10 })),
+      intoCity: intoCity(cityRows),
+      byStation: byStation(stationRows),
+      daily: dailyStats(counted),
+      dailyStops: dailyStats(stationRows),
     };
   }
 
