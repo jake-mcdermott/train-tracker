@@ -29,7 +29,7 @@ The app runs on Fly.io as `jake-trains` (London, `fly.toml`): one machine from t
 app) forwards jake.ie/trains to it, so visitors only ever see jake.ie/trains.
 The SQLite database lives on the Fly volume `trains_data`, mounted at `/data`.
 
-A push to `main` runs the tests and type check, then builds the image on the
+A push to `master` runs the tests and type check, then builds the image on the
 GitHub runner and deploys it (`.github/workflows/deploy.yml`, secret
 `FLY_API_TOKEN`). The machine must stay running: it records arrivals all day.
 
