@@ -1,7 +1,16 @@
 # jake.ie/trains
 
 A live, tube-style schematic of Dublin-area trains, built on the
-[Irish Rail realtime API](https://api.irishrail.ie/realtime/). Destined for jake.ie.
+[Irish Rail realtime API](https://api.irishrail.ie/realtime/). Live at
+**[jake.ie/trains](https://jake.ie/trains/)**.
+
+It polls Irish Rail every 10 seconds, places each train on the map, and records
+every arrival in SQLite. Those records feed the 30-day punctuality page at
+[jake.ie/irish-rail-status](https://jake.ie/irish-rail-status).
+
+TypeScript throughout: a [Fastify](https://fastify.dev) server (`server/`), a
+[Vite](https://vite.dev) front end (`web/`) and shared network data and types
+(`shared/`), with Node's built-in test runner.
 
 ## Quick start
 
