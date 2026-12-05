@@ -1,11 +1,9 @@
-# Runs the tests and type check, then builds the image, pushes it to GitHub's container registry, then has the
-# Hetzner box pull it and restart trains (bin/deploy in the infra repo: it
-# waits for the healthcheck and goes back to the previous image if that fails).
+# Runs the tests and type check, then builds the Docker image on the GitHub
+# runner and deploys it to Fly.io (jake-trains, London). flyctl waits for the new machine to pass its health check and
+# fails the run if it doesn't.
 #
-# Secrets (Settings → Secrets and variables → Actions):
-#   VPS_HOST         the server's IPv4 address
-#   VPS_SSH_KEY      private half of the deploy key (its public half is in the deploy user's authorized_keys)
-#   VPS_KNOWN_HOSTS  the server's host key line(s), from `ssh-keyscan <ip>`
+# Secret (Settings → Secrets and variables → Actions):
+#   FLY_API_TOKEN  a deploy token for this one app: fly tokens create deploy -a jake-trains
 
 name: Deploy
 
@@ -20,12 +18,6 @@ concurrency:
 
 permissions:
   contents: read
-  packages: write
-
-env:
-  IMAGE: ghcr.io/jake-mcdermott/train-tracker
-  SERVICE: trains
-  LIVE_URL: https://jake.ie/trains/api/health
 
 jobs:
   test:
@@ -46,64 +38,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: docker/setup-buildx-action@v3
+      - uses: superfly/flyctl-actions/setup-flyctl@master
 
-      - uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Build and push the image
-        uses: docker/build-push-action@v6
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ env.IMAGE }}:latest
-            ${{ env.IMAGE }}:${{ github.sha }}
-          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
-
-      - name: SSH to the VPS
+      # --local-only: build here on the runner, not on a Fly builder machine
+      #   (the Free plan allows 3 machines, and all three are the sites).
+      # --ha=false: one machine, not Fly's default of two.
+      - name: Deploy to Fly
+        run: flyctl deploy --local-only --ha=false
         env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_KNOWN_HOSTS: ${{ secrets.VPS_KNOWN_HOSTS }}
-        run: |
-          set -euo pipefail
-          install -m 700 -d ~/.ssh
-          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/vps
-          chmod 600 ~/.ssh/vps
-          if [ -n "$VPS_KNOWN_HOSTS" ]; then
-            printf '%s\n' "$VPS_KNOWN_HOSTS" > ~/.ssh/known_hosts
-          else
-            echo "::warning::VPS_KNOWN_HOSTS isn't set; trusting whatever key the server offers."
-            ssh-keyscan -H "$VPS_HOST" > ~/.ssh/known_hosts 2>/dev/null
-          fi
-          printf 'Host vps\n  HostName %s\n  User deploy\n  IdentityFile ~/.ssh/vps\n  IdentitiesOnly yes\n' "$VPS_HOST" > ~/.ssh/config
+          FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
 
-      - name: Deploy on the VPS
-        env:
-          GHCR_USER: ${{ github.actor }}
-          GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Check it answers
         run: |
-          # The registry login goes over stdin, so it never shows in a process list
-          # or a log, and only lasts for this pull.
-          printf '%s\n%s\n' "$GHCR_USER" "$GHCR_TOKEN" | ssh vps "deploy $SERVICE $GITHUB_SHA"
-
-      - name: Check the live site
-        env:
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-        run: |
-          # Only once DNS points at the VPS; before the cutover the address still
-          # reaches the old host, which says nothing about this deploy.
-          host="$(printf '%s' "$LIVE_URL" | awk -F/ '{print $3}')"
-          ip="$(getent ahostsv4 "$host" | awk '{print $1; exit}')"
-          if [ "$ip" != "$VPS_HOST" ]; then
-            echo "::notice::$host points at ${ip:-nothing}, not the VPS yet; skipped the live check."
-            exit 0
-          fi
-          curl -fsS --retry 6 --retry-delay 5 --retry-all-errors -o /dev/null "$LIVE_URL"
-          echo "$LIVE_URL answers."
+          curl -fsS --retry 6 --retry-delay 5 --retry-all-errors -o /dev/null "https://jake-trains.fly.dev/trains/api/health"
+          echo "https://jake-trains.fly.dev/trains/api/health answers."

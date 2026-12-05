@@ -24,20 +24,16 @@ Node process on `PORT` (default 3100, bound to `HOST`, default 127.0.0.1).
 
 ## Deploying
 
-The app runs on a Hetzner server (repo `infra`) as one container from this
-`Dockerfile`: it polls Irish Rail and serves `/trains/*`. Caddy on the same box
-sends jake.ie/trains straight to it, so visitors only ever see jake.ie/trains.
-The SQLite database lives in `/srv/stack/data/trains` on the server, mounted at
-`/data`, and is backed up nightly.
+The app runs on Fly.io as `jake-trains` (London, `fly.toml`): one machine from this
+`Dockerfile` that polls Irish Rail and serves `/trains/*`. jake.ie (a separate Fly
+app) forwards jake.ie/trains to it, so visitors only ever see jake.ie/trains.
+The SQLite database lives on the Fly volume `trains_data`, mounted at `/data`.
 
-A push to `main` runs the tests and type check, builds the image, pushes it to
-`ghcr.io/jake-mcdermott/train-tracker` and restarts the container
-(`.github/workflows/deploy.yml`). If the new one doesn't pass its healthcheck,
-the server goes back to the previous image.
+A push to `main` runs the tests and type check, then builds the image on the
+GitHub runner and deploys it (`.github/workflows/deploy.yml`, secret
+`FLY_API_TOKEN`). The machine must stay running: it records arrivals all day.
 
 Check https://jake.ie/trains/api/health shows `"ok": true`.
-
-`fly.toml` is from the old Fly.io setup and goes once Fly is retired.
 
 ## Layout
 
