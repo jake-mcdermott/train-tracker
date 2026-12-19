@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Train } from '@tt/shared';
 import { parseMovementsXml } from './movements.ts';
-import { ARRIVAL_GRACE_MS, dailyStats, hourlyStats, intoCity, irishHour, byStation, isoDate, Recorder, segmentStats, SETTLE_MS, statsOf, VANISHED_MS, type RunStop } from './recorder.ts';
+import { ARRIVAL_GRACE_MS, TIMETABLE_ONLY_MIN, timetableOnly, dailyStats, hourlyStats, intoCity, irishHour, byStation, isoDate, Recorder, segmentStats, SETTLE_MS, statsOf, VANISHED_MS, type RunStop } from './recorder.ts';
 import { stations } from './trains.ts';
 
 const a902 = parseMovementsXml(readFileSync(new URL('../fixtures/movements/A902.xml', import.meta.url), 'utf8'), stations);
@@ -455,4 +455,42 @@ test('punctuality by hour counts station arrivals by the hour they were due, by 
     { hour: 8, stops: 3, onTimePct: 66.7, swissPct: 33.3, japanPct: 33.3, euPct: 33.3 },
     { hour: 17, stops: 1, onTimePct: 100, swissPct: 100, japanPct: 100, euPct: 100 },
   ]);
+});
+
+test('stations on lines where the feed only repeats the timetable are named, or found by always being exactly on time', () => {
+  assert.deepEqual(timetableOnly([
+    { name: 'Carrick-on-Suir', n: 3, zero: 0 },            // listed (Limerick Junction - Waterford), however it's spelt
+    { name: 'Killarney', n: 50, zero: 50 },                // listed
+    { name: 'Athlone', n: 800, zero: 640 },                // not listed, but exactly on time 80% of the time
+    { name: 'Kildare', n: 1782, zero: 120 },               // real readings: on 0 s now and then
+    { name: 'Nowhere Halt', n: TIMETABLE_ONLY_MIN - 1, zero: TIMETABLE_ONLY_MIN - 1 }, // too few to tell
+  ]), ['Athlone', 'Carrick-on-Suir', 'Killarney']);
+});
+
+test('timetable-only stops are left out of every figure; a train is measured at its last real stop instead', () => {
+  const { rec } = setup();
+  const now = Date.parse('2026-11-03T20:00:00Z');
+  const at = (hhmm: string, lateSecs = 0) => new Date(Date.parse(`2026-11-03T${hhmm}:00Z`) + lateSecs * 1000).toISOString();
+  const stop = (order: number, name: string, kind: 'origin' | 'stop' | 'destination', sched: string, lateSecs: number | null) => ({
+    ...a902[0]!, order, name, code: name.slice(0, 5).toUpperCase(), nodeId: null, kind, suspect: false,
+    scheduledArrival: kind === 'origin' ? null : at(sched), scheduledDeparture: kind === 'destination' ? null : at(sched),
+    actualArrival: kind === 'origin' || lateSecs == null ? null : at(sched, lateSecs),
+    actualDeparture: kind === 'destination' || lateSecs == null ? null : at(sched, lateSecs),
+  });
+  const f = (code: string) => ({ code, date: '2026-11-03', service: 'intercity' as const, origin: 'Dublin Heuston', destination: 'Tralee', originTime: '07:00', issues: new Set<string>() });
+  // 12 min late at Mallow, then "on time" at Killarney and Tralee: the timetable again.
+  rec.save(f('A301'), [
+    stop(1, 'Dublin Heuston', 'origin', '07:00', 30),
+    stop(2, 'Mallow', 'stop', '09:30', 12 * 60 + 18),
+    stop(3, 'Killarney', 'stop', '10:20', 0),
+    stop(4, 'Tralee', 'destination', '10:55', 0),
+  ], 'terminated', now);
+
+  const s = rec.summary(60, now);
+  assert.deepEqual(s.timetableOnly, ['Killarney', 'Tralee']);
+  assert.equal(s.counted, 1);
+  // Measured at Mallow, 12.3 min late: late by Irish Rail's 10 minutes, not on time at Tralee.
+  assert.equal(s.overall.onTimePct, 0);
+  assert.deepEqual(s.byStation.map((x) => x.station).filter((x) => x === 'Killarney' || x === 'Tralee'), []);
+  assert.equal(s.stations.overall.stops, 1);
 });

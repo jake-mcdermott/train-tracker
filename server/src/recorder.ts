@@ -263,6 +263,8 @@ export interface StatsSummary {
   byService: (StatsRow & { service: string })[];
   /** Routes with at least MIN_ROUTE_TRAINS trains, least punctual first (with their punctuality at every station). */
   byRoute: (StatsRow & { origin: string; destination: string; stations: StationsRow })[];
+  /** Stations left out of every figure: Irish Rail's feed only gives their timetable times. */
+  timetableOnly: string[];
   /** Routes with at least MIN_BEST_ROUTE_TRAINS trains, most punctual first. */
   bestRoutes: (StatsRow & { origin: string; destination: string; stations: StationsRow })[];
   /** Punctuality at every station the counted trains called at, overall and by service. */
@@ -483,14 +485,55 @@ const ESTIMATED = (st: string) => `coalesce(j.outcome = 'vanished' AND ${st}.kin
   AND EXISTS (SELECT 1 FROM stops o WHERE ${OF_J('o')} AND o.seq < ${st}.seq AND (o.act_arr % 60 != 0 OR o.act_dep % 60 != 0)), 0)`;
 
 /**
+ * Lines where Irish Rail's live data "returns the scheduled time only" (its
+ * API page: weaker coverage on these lines, so a stop there is just the
+ * timetable again, 0 s late, not a reading). Stations strictly on them; the
+ * termini they share with covered lines (Athlone, Limerick, Waterford…) are
+ * left to TIMETABLE_ONLY_SHARE below. Matched by plainName.
+ */
+export const TIMETABLE_ONLY_LINES: Record<string, string[]> = {
+  'Athlone - Westport/Ballina': ['Roscommon', 'Castlerea', 'Ballyhaunis', 'Claremorris', 'Manulla Junction', 'Castlebar', 'Westport', 'Foxford', 'Ballina'],
+  'Cork Station': ['Cork', 'Cork Kent'],
+  'Cork - Cobh/Midleton': ['Little Island', 'Glounthaune', 'Fota', 'Carrigaloe', 'Rushbrooke', 'Cobh', 'Carrigtwohill', 'Midleton'],
+  'Mallow - Tralee': ['Banteer', 'Millstreet', 'Rathmore', 'Killarney', 'Farranfore', 'Tralee', 'Tralee Casement'],
+  'Ballybrophy - Limerick': ['Roscrea', 'Cloughjordan', 'Nenagh', 'Birdhill', 'Castleconnell'],
+  'Limerick - Ennis': ['Sixmilebridge', 'Ennis'],
+  'Limerick Junction - Waterford': ['Tipperary', 'Cahir', 'Clonmel', 'Carrick on Suir'],
+  'Greystones - Rosslare': ['Kilcoole', 'Wicklow', 'Rathdrum', 'Arklow', 'Gorey', 'Enniscorthy', 'Wexford', 'Rosslare Strand', 'Rosslare Europort'],
+  'Dundalk - Belfast': ['Newry', 'Portadown', 'Lurgan', 'Lisburn', 'Belfast', 'Belfast Central', 'Belfast Lanyon Place', 'Belfast Grand Central'],
+};
+/** Lower case, letters only: "Carrick-on-Suir" and "Carrick on Suir" match. */
+export const plainName = (name: string) => name.normalize('NFD').toLowerCase().replace(/[^a-z]/g, '');
+const LISTED = new Set(Object.values(TIMETABLE_ONLY_LINES).flat().map(plainName));
+/**
+ * A station is taken as timetable only, wherever it is, when at least this
+ * share of its arrivals are exactly 0 s late (with at least TIMETABLE_ONLY_MIN
+ * of them). Real readings come in 6-second steps and land on 0 only now and
+ * then; a station the feed only repeats the timetable for lands on 0 every time.
+ */
+export const TIMETABLE_ONLY_SHARE = 0.5;
+export const TIMETABLE_ONLY_MIN = 20;
+
+/** Which of these station names are timetable only: listed, or exactly on time too often. */
+export function timetableOnly(counts: { name: string; n: number; zero: number }[]): string[] {
+  return counts
+    .filter((c) => LISTED.has(plainName(c.name)) || (c.n >= TIMETABLE_ONLY_MIN && c.zero / c.n >= TIMETABLE_ONLY_SHARE))
+    .map((c) => c.name)
+    .sort();
+}
+const sqlList = (names: string[]) => (names.length ? names.map((x) => `'${x.replace(/'/g, "''")}'`).join(', ') : "''");
+
+/**
  * SQL for a journey's (`j`) lateness in seconds and where it was measured: at
  * its last stop if it has an actual time there (place null), else at the last
  * station after its first with one (place: that station's name). Timing points,
- * suspect times and estimated arrivals don't count. Both null: nothing to go on.
+ * suspect times, estimated arrivals and timetable-only stations (`skip`) don't
+ * count. Both null: nothing to go on.
  */
-const MEASURED = (late: string, place: string) => {
+const MEASURED = (late: string, place: string, skip: string[] = []) => {
   const last = (col: string) => `(SELECT ${col} FROM stops s WHERE ${OF_J('s')}
       AND s.kind IN ('stop', 'destination') AND coalesce(s.suspect, 0) = 0 AND coalesce(s.arr_late, s.dep_late) IS NOT NULL
+      AND s.name NOT IN (${sqlList(skip)})
       AND NOT ${ESTIMATED('s')}
       ORDER BY s.seq DESC LIMIT 1)`;
   return `${last('coalesce(s.arr_late, s.dep_late)')} AS ${late}, ${last("CASE WHEN s.kind = 'destination' THEN NULL ELSE s.name END")} AS ${place}`;
@@ -772,13 +815,19 @@ export class Recorder {
    */
   summary(days = 60, nowMs = Date.now()): StatsSummary {
     const since = new Date(nowMs - days * 86_400_000).toISOString().slice(0, 10);
+    // Stations where the feed only repeats the timetable: left out of every figure.
+    const skip = timetableOnly(this.db.prepare(`SELECT s.name, count(*) AS n, sum(coalesce(s.arr_late, s.dep_late) = 0) AS zero
+        FROM stops s WHERE s.date >= ? AND s.kind IN ('stop', 'destination') AND coalesce(s.suspect, 0) = 0
+          AND coalesce(s.arr_late, s.dep_late) IS NOT NULL
+        GROUP BY s.name`).all(since).map((r: Record<string, unknown>) => ({ name: String(r.name), n: Number(r.n), zero: Number(r.zero) })));
+    const skipped = new Set(skip);
     type Row = {
       date: string; code: string;
       service: string; origin: string | null; destination: string | null; outcome: string; trusted: number; issues: string;
       usable: number; estimated: number; late: number | null; at: string | null;
     };
     const rows = this.db.prepare(`SELECT j.date, j.code, j.service, j.origin, ${DESTINATION} AS destination, j.outcome, j.trusted, j.issues,
-        ${USABLE} AS usable, EXISTS (SELECT 1 FROM stops e WHERE ${OF_J('e')} AND ${ESTIMATED('e')}) AS estimated, ${MEASURED('late', 'at')}
+        ${USABLE} AS usable, EXISTS (SELECT 1 FROM stops e WHERE ${OF_J('e')} AND ${ESTIMATED('e')}) AS estimated, ${MEASURED('late', 'at', skip)}
       FROM journeys j WHERE j.date >= ?`).all(since) as unknown as Row[];
     const counted = rows.filter((r) => r.usable === 1 && r.late != null) as (Row & { late: number })[];
     const ahead = (r: Row) => r.issues.split(',').includes('ahead-of-timetable');
@@ -813,7 +862,7 @@ export class Recorder {
         WHERE j.date >= ? AND s.kind IN ('stop', 'destination') AND coalesce(s.suspect, 0) = 0
           AND coalesce(s.arr_late, s.dep_late) IS NOT NULL AND NOT ${ESTIMATED('s')}`).iterate(since) as unknown as Iterable<StopRow>) {
       const j = countedBy.get(`${st.date}|${st.code}`);
-      if (!j) continue;
+      if (!j || skipped.has(st.name)) continue;
       const late = Number(st.late);
       stationRows.push({ key: j, date: j.date, service: j.service, name: intern(st.name), late, hour: st.due == null ? null : irishHour(Number(st.due)) });
       if (CITY.test(st.name)) cityRows.push({ key: j, origin: j.origin, service: j.service, seq: Number(st.seq), name: st.name, late });
@@ -835,7 +884,7 @@ export class Recorder {
       if (!countedBy.has(key)) continue;
       const list = runs.get(key) ?? [];
       const name = intern(r.name), node = r.node_id == null ? null : intern(r.node_id);
-      list.push(r.bad ? { name, node, arrLate: null, depLate: null }
+      list.push(r.bad || skipped.has(r.name) ? { name, node, arrLate: null, depLate: null }
         : { name, node, arrLate: r.arr_late == null ? null : Number(r.arr_late), depLate: r.dep_late == null ? null : Number(r.dep_late) });
       runs.set(key, list);
     }
@@ -895,6 +944,7 @@ export class Recorder {
       byService,
       byRoute,
       bestRoutes,
+      timetableOnly: skip,
       stations: {
         overall: stationsBy(() => true),
         byService: [...new Set(stationRows.map((r) => r.service))]
@@ -903,7 +953,7 @@ export class Recorder {
       },
       segments: segmentStats([...runs.values()]),
       recent: (this.db.prepare(`SELECT j.date AS date, j.code AS code, j.service AS service, j.origin AS origin, ${DESTINATION} AS destination,
-          j.origin_time AS originTime, j.outcome AS outcome, j.trusted AS trusted, ${MEASURED('late', 'measuredAt')}
+          j.origin_time AS originTime, j.outcome AS outcome, j.trusted AS trusted, ${MEASURED('late', 'measuredAt', skip)}
         FROM journeys j ORDER BY j.recorded_at DESC LIMIT 25`).all() as unknown as (Omit<RecentJourney, 'lateMin'> & { late: number | null })[])
         .map(({ late, ...r }) => ({ ...r, lateMin: late == null ? null : Math.round(late / 6) / 10 })),
       intoCity: intoCity(cityRows),
