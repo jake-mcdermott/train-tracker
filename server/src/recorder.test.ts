@@ -124,6 +124,7 @@ test('the stats summary counts trusted trains at their last stop', async () => {
   assert.equal(s.byService[0]!.service, 'intercity');
   // Three trains isn't enough to compare a route.
   assert.equal(s.byRoute.length, 0);
+  assert.equal(s.bestRoutes.length, 0);
   assert.equal(s.recent.length, 4);
 });
 

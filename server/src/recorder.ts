@@ -28,6 +28,8 @@ export const FETCH_GAP_MS = 1_500;
 export const ARRIVAL_GRACE_MS = 30 * 60_000;
 /** Routes need at least this many trains before they're compared. */
 export const MIN_ROUTE_TRAINS = 10;
+/** The most punctual routes list needs more trains than the least punctual one, or a rare route with a few on-time runs would top it. */
+export const MIN_BEST_ROUTE_TRAINS = 30;
 /** Stretches between stations (and stations' stops) need at least this many trains to be compared. */
 export const MIN_SEGMENT_TRAINS = 20;
 /** Give up on a train whose movements can't be fetched after this many tries. */
@@ -261,6 +263,8 @@ export interface StatsSummary {
   byService: (StatsRow & { service: string })[];
   /** Routes with at least MIN_ROUTE_TRAINS trains, least punctual first (with their punctuality at every station). */
   byRoute: (StatsRow & { origin: string; destination: string; stations: StationsRow })[];
+  /** Routes with at least MIN_BEST_ROUTE_TRAINS trains, most punctual first. */
+  bestRoutes: (StatsRow & { origin: string; destination: string; stations: StationsRow })[];
   /** Punctuality at every station the counted trains called at, overall and by service. */
   stations: { overall: StationsRow; byService: (StationsRow & { service: string })[] };
   /** Where the counted trains gained (or made up) delay: between stations, and standing at them. */
@@ -836,13 +840,21 @@ export class Recorder {
       runs.set(key, list);
     }
     const byService = [...group((r) => r.service)].map(([service, rs]) => ({ service, ...statsOf(rs) })).sort((a, b) => b.trains - a.trains);
-    const byRoute = [...group(routeOf)]
+    const routes = [...group(routeOf)]
       .filter(([, rs]) => rs.length >= MIN_ROUTE_TRAINS)
-      .map(([k, rs]) => { const [origin, destination] = k.split('|') as [string, string]; return { k, origin, destination, ...statsOf(rs) }; })
+      .map(([k, rs]) => { const [origin, destination] = k.split('|') as [string, string]; return { k, origin, destination, ...statsOf(rs) }; });
+    // Per-stop figures only for the routes shown (each is a pass over every station row).
+    const withStations = ({ k, ...r }: (typeof routes)[number]) => ({ ...r, stations: stationsBy((st) => routeBy.get(st.key) === k) });
+    const byRoute = [...routes]
       .sort((a, b) => (a.onTimePct ?? 0) - (b.onTimePct ?? 0) || (b.p90LateMin ?? 0) - (a.p90LateMin ?? 0))
       .slice(0, 15)
-      // Per-stop figures only for the 15 shown (each is a pass over every station row).
-      .map(({ k, ...r }) => ({ ...r, stations: stationsBy((st) => routeBy.get(st.key) === k) }));
+      .map(withStations);
+    // Most punctual: only routes that run about daily, so a handful of lucky trains can't top the list.
+    const bestRoutes = routes
+      .filter((r) => r.trains >= MIN_BEST_ROUTE_TRAINS)
+      .sort((a, b) => (b.onTimePct ?? 0) - (a.onTimePct ?? 0) || b.trains - a.trains)
+      .slice(0, 15)
+      .map(withStations);
     // Why trains were left out, by where they were going and how they ended.
     const left = new Map<string, ExcludedGroup>();
     for (const r of rows) {
@@ -882,6 +894,7 @@ export class Recorder {
       overall: statsOf(counted),
       byService,
       byRoute,
+      bestRoutes,
       stations: {
         overall: stationsBy(() => true),
         byService: [...new Set(stationRows.map((r) => r.service))]
