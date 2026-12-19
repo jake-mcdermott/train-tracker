@@ -28,6 +28,8 @@ export const FETCH_GAP_MS = 1_500;
 export const ARRIVAL_GRACE_MS = 30 * 60_000;
 /** Routes need at least this many trains before they're compared. */
 export const MIN_ROUTE_TRAINS = 10;
+/** Trains a day a stretch needs to be ranked by time lost per train (busyWorstAverage). */
+export const BUSY_SEGMENT_TRAINS_A_DAY = 10;
 /** The most punctual routes list needs more trains than the least punctual one, or a rare route with a few on-time runs would top it. */
 export const MIN_BEST_ROUTE_TRAINS = 30;
 /** Stretches between stations (and stations' stops) need at least this many trains to be compared. */
@@ -147,6 +149,9 @@ export interface SegmentsSummary {
   worst: SegmentRow[];
   /** Most lost per train, most first. */
   worstAverage: SegmentRow[];
+  /** Most lost per train among stretches with at least `busyTrains` trains, most first: where your train is likely to lose time. */
+  busyWorstAverage: SegmentRow[];
+  busyTrains: number;
   /** Where trains make up the most time per train (slack in the timetable), most first. */
   recovery: SegmentRow[];
   /** Stations where standing time adds the most delay in all. */
@@ -163,7 +168,7 @@ export interface RunStop {
  * (each a list of its stations in order, with usable times). A stretch only
  * counts where both its stations have a time: no joining across a gap.
  */
-export function segmentStats(runs: RunStop[][], minTrains = MIN_SEGMENT_TRAINS): SegmentsSummary {
+export function segmentStats(runs: RunStop[][], minTrains = MIN_SEGMENT_TRAINS, busyTrains = minTrains): SegmentsSummary {
   const r1 = (x: number) => Math.round(x * 10) / 10;
   const seg = new Map<string, { from: RunStop; to: RunStop; gains: number[] }>();
   const dwell = new Map<string, { at: RunStop; gains: number[] }>();
@@ -208,6 +213,9 @@ export function segmentStats(runs: RunStop[][], minTrains = MIN_SEGMENT_TRAINS):
     minTrains,
     worst: [...segs].sort((a, b) => b.lostMin - a.lostMin).slice(0, 20),
     worstAverage: [...segs].sort((a, b) => b.avgGainMin - a.avgGainMin).slice(0, 15),
+    busyWorstAverage: segs.filter((x) => x.trains >= busyTrains && x.avgGainMin > 0)
+      .sort((a, b) => b.avgGainMin - a.avgGainMin || b.lostMin - a.lostMin).slice(0, 15),
+    busyTrains,
     recovery: [...segs].filter((x) => x.avgGainMin < 0).sort((a, b) => a.avgGainMin - b.avgGainMin).slice(0, 10),
     dwell: dwells.sort((a, b) => b.lostMin - a.lostMin).slice(0, 15),
   };
@@ -951,7 +959,8 @@ export class Recorder {
           .map((service) => ({ service, ...stationsBy((r) => r.service === service) }))
           .sort((a, b) => b.stops - a.stops),
       },
-      segments: segmentStats([...runs.values()]),
+      // Busy stretches: about ten trains a day, so one-off timetable quirks don't top the list.
+      segments: segmentStats([...runs.values()], MIN_SEGMENT_TRAINS, Math.max(MIN_SEGMENT_TRAINS, Math.round(BUSY_SEGMENT_TRAINS_A_DAY * days))),
       recent: (this.db.prepare(`SELECT j.date AS date, j.code AS code, j.service AS service, j.origin AS origin, ${DESTINATION} AS destination,
           j.origin_time AS originTime, j.outcome AS outcome, j.trusted AS trusted, ${MEASURED('late', 'measuredAt', skip)}
         FROM journeys j ORDER BY j.recorded_at DESC LIMIT 25`).all() as unknown as (Omit<RecentJourney, 'lateMin'> & { late: number | null })[])

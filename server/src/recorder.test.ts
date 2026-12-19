@@ -494,3 +494,21 @@ test('timetable-only stops are left out of every figure; a train is measured at 
   assert.deepEqual(s.byStation.map((x) => x.station).filter((x) => x === 'Killarney' || x === 'Tralee'), []);
   assert.equal(s.stations.overall.stops, 1);
 });
+
+test('the busy stretches are ranked by time lost per train, so quiet stretches and big totals from traffic alone don\'t lead', () => {
+  const run = (aToB: number, bToC: number): RunStop[] => [
+    { name: 'A', node: 'A', arrLate: null, depLate: 0 },
+    { name: 'B', node: 'B', arrLate: aToB, depLate: aToB },
+    { name: 'C', node: 'C', arrLate: aToB + bToC, depLate: null },
+  ];
+  // A→B: 10 trains each losing 3 min. B→C: 10 trains each losing 1 min.
+  const runs = Array.from({ length: 10 }, () => run(180, 60));
+  // A quiet stretch D→E: 2 trains losing 10 min each.
+  runs.push(...Array.from({ length: 2 }, (): RunStop[] => [
+    { name: 'D', node: 'D', arrLate: null, depLate: 0 }, { name: 'E', node: 'E', arrLate: 600, depLate: null },
+  ]));
+  const s = segmentStats(runs, 2, 5);
+  assert.equal(s.worstAverage[0]!.from, 'D');
+  assert.deepEqual(s.busyWorstAverage.map((x) => `${x.from}→${x.to} ${x.avgGainMin}`), ['A→B 3', 'B→C 1']);
+  assert.equal(s.busyTrains, 5);
+});
