@@ -34,7 +34,9 @@ self.addEventListener('fetch', (e) => {
   // and all data, goes straight to the network.
   if (req.mode !== 'navigate' || !/^\/trains\/?$/.test(url.pathname)) return;
   const fresh = fetch(req).then(async (res) => {
-    if (res.ok) await (await caches.open(PAGE)).put(PAGE_KEY, res.clone());
+    // Not a redirect: a page that came from another address (www.jake.ie → jake.ie)
+    // would be saved here as this one, and its data requests would then fail.
+    if (res.ok && !res.redirected) await (await caches.open(PAGE)).put(PAGE_KEY, res.clone());
     return res;
   });
   e.waitUntil(fresh.catch(() => {})); // let the copy for next time finish saving
