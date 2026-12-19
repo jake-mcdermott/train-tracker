@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import type { Train } from '@tt/shared';
 import { parseMovementsXml } from './movements.ts';
-import { ARRIVAL_GRACE_MS, dailyStats, intoCity, byStation, isoDate, Recorder, segmentStats, SETTLE_MS, statsOf, VANISHED_MS, type RunStop } from './recorder.ts';
+import { ARRIVAL_GRACE_MS, dailyStats, hourlyStats, intoCity, irishHour, byStation, isoDate, Recorder, segmentStats, SETTLE_MS, statsOf, VANISHED_MS, type RunStop } from './recorder.ts';
 import { stations } from './trains.ts';
 
 const a902 = parseMovementsXml(readFileSync(new URL('../fixtures/movements/A902.xml', import.meta.url), 'utf8'), stations);
@@ -434,4 +434,24 @@ test('stations saved as timing points because their name is their code are repai
   const rec = new Recorder(path, { fetchStops: async () => null });
   const kinds = rec.query<{ seq: number; kind: string }>('SELECT seq, kind FROM stops ORDER BY seq').map((r) => `${r.seq} ${r.kind}`);
   assert.deepEqual(kinds, ['1 stop', '2 timing', '3 timing']);
+});
+
+test('the hour an arrival was due is Irish time: UTC in winter, UTC+1 in summer', () => {
+  assert.equal(irishHour(Date.UTC(2026, 11, 19, 8, 30) / 1000), 8); // 19 Dec, 08:30 UTC = 08:30 in Dublin
+  assert.equal(irishHour(Date.UTC(2026, 6, 1, 8, 30) / 1000), 9); // 1 Jul, 08:30 UTC = 09:30 in Dublin
+  assert.equal(irishHour(Date.UTC(2026, 6, 1, 23, 15) / 1000), 0); // just after midnight in Dublin
+});
+
+test('punctuality by hour counts station arrivals by the hour they were due, by each rule', () => {
+  const h = hourlyStats([
+    { hour: 8, service: 'dart', late: 30 },
+    { hour: 8, service: 'dart', late: 400 },
+    { hour: 8, service: 'intercity', late: 500 },
+    { hour: 17, service: 'commuter', late: 0 },
+    { hour: null, service: 'dart', late: 0 },
+  ]);
+  assert.deepEqual(h, [
+    { hour: 8, stops: 3, onTimePct: 66.7, swissPct: 33.3, japanPct: 33.3, euPct: 33.3 },
+    { hour: 17, stops: 1, onTimePct: 100, swissPct: 100, japanPct: 100, euPct: 100 },
+  ]);
 });

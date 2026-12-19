@@ -275,6 +275,18 @@ export interface StatsSummary {
   daily: DailyRow[];
   /** The same, measured at every station arrival rather than the last stop. */
   dailyStops: DailyRow[];
+  /** Every station arrival by the Irish-time hour it was due (0–23), all trains together. */
+  byHour: HourRow[];
+}
+
+/** Station arrivals due in one hour of the day (Irish time), over the whole period. */
+export interface HourRow {
+  hour: number;
+  stops: number;
+  onTimePct: number;
+  swissPct: number;
+  japanPct: number;
+  euPct: number;
 }
 
 /** One service day's punctuality (service "all" for every train). */
@@ -365,6 +377,40 @@ export function dailyStats(rows: { date: string; service: string; late: number; 
   return [...groups.values()]
     .sort((a, b) => a.date.localeCompare(b.date) || a.service.localeCompare(b.service))
     .map((g) => ({ date: g.date, service: g.service, trains: g.keys.size || g.n, ...(g.keys.size ? { stops: g.n } : {}), onTimePct: p(g.irish, g.n), swissPct: p(g.swiss, g.n), japanPct: p(g.japan, g.n), euPct: p(g.eu, g.n) }));
+}
+
+/**
+ * The hour of the day in Ireland (0–23) for a unix time. Ireland is UTC in
+ * winter and UTC+1 in summer: the offset is worked out once per UTC day and
+ * reused, as there are hundreds of thousands of arrivals to place.
+ */
+const offsetByDay = new Map<number, number>();
+export function irishHour(unixSecs: number): number {
+  const day = Math.floor(unixSecs / 86_400);
+  let off = offsetByDay.get(day);
+  if (off == null) {
+    const noon = (day * 86_400 + 43_200) * 1000;
+    const h = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Dublin', hour: '2-digit', hourCycle: 'h23' }).format(noon));
+    off = ((h - 12 + 24) % 24) * 3600;
+    offsetByDay.set(day, off);
+  }
+  return Math.floor((((unixSecs + off) % 86_400) + 86_400) % 86_400 / 3600);
+}
+
+/** Punctuality of station arrivals by the hour they were due, for the hours that have any. */
+export function hourlyStats(rows: { hour: number | null; service: string; late: number }[]): HourRow[] {
+  const g = Array.from({ length: 24 }, () => ({ n: 0, irish: 0, swiss: 0, japan: 0, eu: 0 }));
+  for (const r of rows) {
+    if (r.hour == null) continue;
+    const h = g[r.hour]!;
+    h.n++;
+    if (r.late <= onTimeLimit(r.service)) h.irish++;
+    if (r.late < SWISS_LIMIT_SECS) h.swiss++;
+    if (r.late <= JAPAN_LIMIT_SECS) h.japan++;
+    if (r.late <= EU_LIMIT_SECS) h.eu++;
+  }
+  const p = (x: number, n: number) => Math.round((1000 * x) / n) / 10;
+  return g.flatMap((h, hour) => (h.n ? [{ hour, stops: h.n, onTimePct: p(h.irish, h.n), swissPct: p(h.swiss, h.n), japanPct: p(h.japan, h.n), euPct: p(h.eu, h.n) }] : []));
 }
 
 /** "26 Oct 2026" → "2026-10-26" (Irish Rail's TrainDate). */
@@ -751,21 +797,21 @@ export class Recorder {
     // station names are only kept for city-centre arrivals (for intoCity).
     const countedBy = new Map(counted.map((r) => [`${r.date}|${r.code}`, r]));
     const routeBy = new Map(counted.map((r) => [r, routeOf(r)]));
-    type StopRow = { date: string; code: string; seq: number; name: string; late: number };
+    type StopRow = { date: string; code: string; seq: number; name: string; late: number; due: number | null };
     // One string per station name, however many rows mention it.
     const names = new Map<string, string>();
     const intern = (x: string) => { const had = names.get(x); if (had != null) return had; names.set(x, x); return x; };
-    type StationRow = { key: Row & { late: number }; date: string; service: string; name: string; late: number };
+    type StationRow = { key: Row & { late: number }; date: string; service: string; name: string; late: number; hour: number | null };
     const stationRows: StationRow[] = [];
     const cityRows: { key: Row; origin: string | null; service: string; seq: number; name: string; late: number }[] = [];
-    for (const st of this.db.prepare(`SELECT s.date, s.code, s.seq, s.name, coalesce(s.arr_late, s.dep_late) AS late
+    for (const st of this.db.prepare(`SELECT s.date, s.code, s.seq, s.name, coalesce(s.arr_late, s.dep_late) AS late, coalesce(s.sched_arr, s.sched_dep) AS due
         FROM stops s JOIN journeys j ON j.date = s.date AND j.code = s.code
         WHERE j.date >= ? AND s.kind IN ('stop', 'destination') AND coalesce(s.suspect, 0) = 0
           AND coalesce(s.arr_late, s.dep_late) IS NOT NULL AND NOT ${ESTIMATED('s')}`).iterate(since) as unknown as Iterable<StopRow>) {
       const j = countedBy.get(`${st.date}|${st.code}`);
       if (!j) continue;
       const late = Number(st.late);
-      stationRows.push({ key: j, date: j.date, service: j.service, name: intern(st.name), late });
+      stationRows.push({ key: j, date: j.date, service: j.service, name: intern(st.name), late, hour: st.due == null ? null : irishHour(Number(st.due)) });
       if (CITY.test(st.name)) cityRows.push({ key: j, origin: j.origin, service: j.service, seq: Number(st.seq), name: st.name, late });
     }
     const stationsBy = (keep: (r: StationRow) => boolean) => {
@@ -851,6 +897,7 @@ export class Recorder {
       byStation: byStation(stationRows),
       daily: dailyStats(counted),
       dailyStops: dailyStats(stationRows),
+      byHour: hourlyStats(stationRows),
     };
   }
 
