@@ -457,14 +457,20 @@ test('punctuality by hour counts station arrivals by the hour they were due, by 
   ]);
 });
 
-test('stations on lines where the feed only repeats the timetable are named, or found by always being exactly on time', () => {
+test('stops where the feed only repeats the timetable: listed lines, and routes exactly on time too often at a station', () => {
+  const c = (name: string, origin: string, destination: string, n: number, zero: number) => ({ name, origin, destination, n, zero });
   assert.deepEqual(timetableOnly([
-    { name: 'Carrick-on-Suir', n: 3, zero: 0 },            // listed (Limerick Junction - Waterford), however it's spelt
-    { name: 'Killarney', n: 50, zero: 50 },                // listed
-    { name: 'Athlone', n: 800, zero: 640 },                // not listed, but exactly on time 80% of the time
-    { name: 'Kildare', n: 1782, zero: 120 },               // real readings: on 0 s now and then
-    { name: 'Nowhere Halt', n: TIMETABLE_ONLY_MIN - 1, zero: TIMETABLE_ONLY_MIN - 1 }, // too few to tell
-  ]), ['Athlone', 'Carrick-on-Suir', 'Killarney']);
+    c('Carrick-on-Suir', 'Waterford', 'Limerick Junction', 3, 0),        // listed (Limerick Junction - Waterford), however it's spelt
+    c('Killarney', 'Tralee', 'Mallow', 50, 50),                           // listed
+    c('Athlone', 'Westport', 'Dublin Heuston', 136, 130),                 // off the Westport line: the timetable again
+    c('Athlone', 'Galway', 'Dublin Heuston', 600, 30),                    // the Galway trains there are real readings
+    c('Kildare', 'Cork', 'Dublin Heuston', 1782, 120),                    // real: on 0 s now and then
+    c('Mallow', 'Tralee', 'Mallow', TIMETABLE_ONLY_MIN - 1, TIMETABLE_ONLY_MIN - 1), // too few to tell
+  ]), {
+    names: ['Carrick-on-Suir', 'Killarney'],
+    pairs: ['Athlone|Westport|Dublin Heuston'],
+    stations: ['Athlone', 'Carrick-on-Suir', 'Killarney'],
+  });
 });
 
 test('timetable-only stops are left out of every figure; a train is measured at its last real stop instead', () => {
@@ -488,6 +494,7 @@ test('timetable-only stops are left out of every figure; a train is measured at 
 
   const s = rec.summary(60, now);
   assert.deepEqual(s.timetableOnly, ['Killarney', 'Tralee']);
+  assert.equal(s.timetableOnlyRoutes, 0);
   assert.equal(s.counted, 1);
   // Measured at Mallow, 12.3 min late: late by Irish Rail's 10 minutes, not on time at Tralee.
   assert.equal(s.overall.onTimePct, 0);

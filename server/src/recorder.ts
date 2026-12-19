@@ -271,8 +271,10 @@ export interface StatsSummary {
   byService: (StatsRow & { service: string })[];
   /** Routes with at least MIN_ROUTE_TRAINS trains, least punctual first (with their punctuality at every station). */
   byRoute: (StatsRow & { origin: string; destination: string; stations: StationsRow })[];
-  /** Stations left out of every figure: Irish Rail's feed only gives their timetable times. */
+  /** Stations with stops left out (all of them, or for some routes): Irish Rail's feed only gives timetable times there. */
   timetableOnly: string[];
+  /** How many station-and-route pairs were left out that way (beyond the listed lines). */
+  timetableOnlyRoutes: number;
   /** Routes with at least MIN_BEST_ROUTE_TRAINS trains, most punctual first. */
   bestRoutes: (StatsRow & { origin: string; destination: string; stations: StationsRow })[];
   /** Punctuality at every station the counted trains called at, overall and by service. */
@@ -514,20 +516,34 @@ export const TIMETABLE_ONLY_LINES: Record<string, string[]> = {
 export const plainName = (name: string) => name.normalize('NFD').toLowerCase().replace(/[^a-z]/g, '');
 const LISTED = new Set(Object.values(TIMETABLE_ONLY_LINES).flat().map(plainName));
 /**
- * A station is taken as timetable only, wherever it is, when at least this
- * share of its arrivals are exactly 0 s late (with at least TIMETABLE_ONLY_MIN
- * of them). Real readings come in 6-second steps and land on 0 only now and
- * then; a station the feed only repeats the timetable for lands on 0 every time.
+ * Timetable only for one route at one station: at least this share of that
+ * route's arrivals there are exactly 0 s late (with at least TIMETABLE_ONLY_MIN
+ * of them). Per route, because junctions mix the two: at Athlone the Westport
+ * trains come off a line the feed doesn't cover (timetable times, 0 s late every
+ * time) while the Galway trains are really read. Real readings come in 6-second
+ * steps and land on exactly 0 only now and then.
  */
 export const TIMETABLE_ONLY_SHARE = 0.5;
-export const TIMETABLE_ONLY_MIN = 20;
+export const TIMETABLE_ONLY_MIN = 10;
 
-/** Which of these station names are timetable only: listed, or exactly on time too often. */
-export function timetableOnly(counts: { name: string; n: number; zero: number }[]): string[] {
-  return counts
-    .filter((c) => LISTED.has(plainName(c.name)) || (c.n >= TIMETABLE_ONLY_MIN && c.zero / c.n >= TIMETABLE_ONLY_SHARE))
-    .map((c) => c.name)
-    .sort();
+export interface ArrivalCounts { name: string; origin: string | null; destination: string | null; n: number; zero: number }
+/** A station and route, as one string. */
+export const routeAt = (name: string, origin: string | null, destination: string | null) => `${name}|${origin ?? ''}|${destination ?? ''}`;
+
+/**
+ * What to leave out: stations on the listed lines (every train there), and
+ * station-and-route pairs that are exactly on time too often. `stations`: every
+ * station with anything left out, for reporting.
+ */
+export function timetableOnly(counts: ArrivalCounts[]): { names: string[]; pairs: string[]; stations: string[] } {
+  const names = [...new Set(counts.filter((c) => LISTED.has(plainName(c.name))).map((c) => c.name))].sort();
+  const listed = new Set(names);
+  const flagged = counts.filter((c) => !listed.has(c.name) && c.n >= TIMETABLE_ONLY_MIN && c.zero / c.n >= TIMETABLE_ONLY_SHARE);
+  return {
+    names,
+    pairs: flagged.map((c) => routeAt(c.name, c.origin, c.destination)).sort(),
+    stations: [...new Set([...names, ...flagged.map((c) => c.name)])].sort(),
+  };
 }
 const sqlList = (names: string[]) => (names.length ? names.map((x) => `'${x.replace(/'/g, "''")}'`).join(', ') : "''");
 
@@ -535,13 +551,13 @@ const sqlList = (names: string[]) => (names.length ? names.map((x) => `'${x.repl
  * SQL for a journey's (`j`) lateness in seconds and where it was measured: at
  * its last stop if it has an actual time there (place null), else at the last
  * station after its first with one (place: that station's name). Timing points,
- * suspect times, estimated arrivals and timetable-only stations (`skip`) don't
- * count. Both null: nothing to go on.
+ * suspect times, estimated arrivals and timetable-only stops (`skip`: SQL, true
+ * for a stop `s` of journey `j` to leave out) don't count. Both null: nothing to go on.
  */
-const MEASURED = (late: string, place: string, skip: string[] = []) => {
+const MEASURED = (late: string, place: string, skip = 'NULL') => {
   const last = (col: string) => `(SELECT ${col} FROM stops s WHERE ${OF_J('s')}
       AND s.kind IN ('stop', 'destination') AND coalesce(s.suspect, 0) = 0 AND coalesce(s.arr_late, s.dep_late) IS NOT NULL
-      AND s.name NOT IN (${sqlList(skip)})
+      AND NOT coalesce(${skip}, 0)
       AND NOT ${ESTIMATED('s')}
       ORDER BY s.seq DESC LIMIT 1)`;
   return `${last('coalesce(s.arr_late, s.dep_late)')} AS ${late}, ${last("CASE WHEN s.kind = 'destination' THEN NULL ELSE s.name END")} AS ${place}`;
@@ -823,12 +839,19 @@ export class Recorder {
    */
   summary(days = 60, nowMs = Date.now()): StatsSummary {
     const since = new Date(nowMs - days * 86_400_000).toISOString().slice(0, 10);
-    // Stations where the feed only repeats the timetable: left out of every figure.
-    const skip = timetableOnly(this.db.prepare(`SELECT s.name, count(*) AS n, sum(coalesce(s.arr_late, s.dep_late) = 0) AS zero
-        FROM stops s WHERE s.date >= ? AND s.kind IN ('stop', 'destination') AND coalesce(s.suspect, 0) = 0
-          AND coalesce(s.arr_late, s.dep_late) IS NOT NULL
-        GROUP BY s.name`).all(since).map((r: Record<string, unknown>) => ({ name: String(r.name), n: Number(r.n), zero: Number(r.zero) })));
-    const skipped = new Set(skip);
+    // Stops where the feed only repeats the timetable: left out of every figure.
+    const tt = timetableOnly(this.db.prepare(`WITH jd AS (SELECT j.date, j.code, j.origin, ${DESTINATION} AS destination FROM journeys j WHERE j.date >= ?)
+        SELECT s.name, jd.origin, jd.destination, count(*) AS n, sum(coalesce(s.arr_late, s.dep_late) = 0) AS zero
+        FROM stops s JOIN jd ON jd.date = s.date AND jd.code = s.code
+        WHERE s.kind IN ('stop', 'destination') AND coalesce(s.suspect, 0) = 0 AND coalesce(s.arr_late, s.dep_late) IS NOT NULL
+        GROUP BY s.name, jd.origin, jd.destination`).all(since).map((r: Record<string, unknown>) => ({
+      name: String(r.name), origin: r.origin == null ? null : String(r.origin), destination: r.destination == null ? null : String(r.destination),
+      n: Number(r.n), zero: Number(r.zero),
+    })));
+    const skipNames = new Set(tt.names), skipPairs = new Set(tt.pairs);
+    const skippedAt = (name: string, j: { origin: string | null; destination: string | null }) =>
+      skipNames.has(name) || skipPairs.has(routeAt(name, j.origin, j.destination));
+    const skip = `(s.name IN (${sqlList(tt.names)}) OR (s.name || '|' || coalesce(j.origin, '') || '|' || coalesce(${DESTINATION}, '')) IN (${sqlList(tt.pairs)}))`;
     type Row = {
       date: string; code: string;
       service: string; origin: string | null; destination: string | null; outcome: string; trusted: number; issues: string;
@@ -870,7 +893,7 @@ export class Recorder {
         WHERE j.date >= ? AND s.kind IN ('stop', 'destination') AND coalesce(s.suspect, 0) = 0
           AND coalesce(s.arr_late, s.dep_late) IS NOT NULL AND NOT ${ESTIMATED('s')}`).iterate(since) as unknown as Iterable<StopRow>) {
       const j = countedBy.get(`${st.date}|${st.code}`);
-      if (!j || skipped.has(st.name)) continue;
+      if (!j || skippedAt(st.name, j)) continue;
       const late = Number(st.late);
       stationRows.push({ key: j, date: j.date, service: j.service, name: intern(st.name), late, hour: st.due == null ? null : irishHour(Number(st.due)) });
       if (CITY.test(st.name)) cityRows.push({ key: j, origin: j.origin, service: j.service, seq: Number(st.seq), name: st.name, late });
@@ -892,7 +915,7 @@ export class Recorder {
       if (!countedBy.has(key)) continue;
       const list = runs.get(key) ?? [];
       const name = intern(r.name), node = r.node_id == null ? null : intern(r.node_id);
-      list.push(r.bad || skipped.has(r.name) ? { name, node, arrLate: null, depLate: null }
+      list.push(r.bad || skippedAt(r.name, countedBy.get(key)!) ? { name, node, arrLate: null, depLate: null }
         : { name, node, arrLate: r.arr_late == null ? null : Number(r.arr_late), depLate: r.dep_late == null ? null : Number(r.dep_late) });
       runs.set(key, list);
     }
@@ -952,7 +975,8 @@ export class Recorder {
       byService,
       byRoute,
       bestRoutes,
-      timetableOnly: skip,
+      timetableOnly: tt.stations,
+      timetableOnlyRoutes: tt.pairs.length,
       stations: {
         overall: stationsBy(() => true),
         byService: [...new Set(stationRows.map((r) => r.service))]
